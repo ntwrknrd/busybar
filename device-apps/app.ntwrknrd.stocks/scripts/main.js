@@ -4,7 +4,10 @@ const PIXEL_FONT = {"A":"010101111101101","B":"110101110101110","C":"01110010010
 const APP_ID = "app.ntwrknrd.stocks";
 const REFRESH_MS = 5 * 60 * 1000;
 const quotes = {};
+const CLOSED_REFRESH_MS = 10 * 60 * 1000;
 const due = {};
+const misses = {};
+const unavailable = {};
 const failed = {};
 let fetching = false, drawing = false;
 const cacheTried = {};
@@ -39,7 +42,13 @@ function handleInput(event) {
 }
 
 function targetIndex() {
-    return requested===null?(currentIndex+1)%SYMBOLS.length:requested;
+    if(requested!==null)return requested;
+    const now=Date.now();
+    for(let step=1;step<SYMBOLS.length;step++) {
+        const index=(currentIndex+step)%SYMBOLS.length, symbol=SYMBOLS[index];
+        if(!unavailable[symbol] || now>=due[symbol])return index;
+    }
+    return currentIndex;
 }
 
 function number(n) { return typeof n === "number" && isFinite(n); }
@@ -73,6 +82,10 @@ function parse(body, symbol, now) {
     if (!valid(q,symbol) || q.quoteTime > now+300000) throw new Error("Invalid quote");
     return q;
 }
+function nextRefresh(q) {
+    if(q.fetchedAt<q.open)return Math.min(q.open,q.fetchedAt+CLOSED_REFRESH_MS);
+    return q.fetchedAt+(q.fetchedAt>=q.close?CLOSED_REFRESH_MS:REFRESH_MS);
+}
 function state(q, now) {
     if (failed[q.symbol] || now < q.fetchedAt || now-q.fetchedAt > REFRESH_MS*3) return "STALE";
     if (q.fund) return "DAILY NAV";
@@ -101,13 +114,15 @@ function preparePages() {
             const q=JSON.parse(localStorage.getItem("quote-v1-"+symbol));
             if(valid(q,symbol)){quotes[symbol]=q;failed[symbol]=!due[symbol] || failed[symbol];}
         } catch(error){console.error("Cache unavailable: "+symbol+": "+String(error));}
+        unavailable[symbol]=!!misses[symbol] && !quotes[symbol];
     });
 }
 function selection(now) {
     if(requested!==null)return now>=settleUntil && quotes[SYMBOLS[requested]]?requested:currentIndex;
     if(paused || now<holdUntil)return currentIndex;
     const next=targetIndex();
-    return displayedAt!==null && now-displayedAt>=10000 && quotes[SYMBOLS[next]]?next:currentIndex;
+    const advance=displayedAt===null?unavailable[SYMBOLS[currentIndex]]:now-displayedAt>=10000;
+    return advance && quotes[SYMBOLS[next]]?next:currentIndex;
 }
 function front(symbol, q, now) {
     const pixels = [];
@@ -167,7 +182,7 @@ function draw() {
     if(exiting || drawing || Date.now()<settleUntil)return;
     if(requested===currentIndex || (!paused && Date.now()>=holdUntil))requested=null;
     preparePages();
-    if(requested!==null && !quotes[SYMBOLS[requested]])refresh();
+    if(requested!==null && !quotes[SYMBOLS[requested]])refresh(true);
     const now=Date.now(), index=selection(now), symbol=SYMBOLS[index];
     const changed=symbol!==sceneSymbol;
     const drawPaused=paused;
@@ -186,27 +201,61 @@ function draw() {
     .catch(function(error){console.error("Display unavailable: "+String(error));lastDrawAt=now;})
     .then(function(){drawing=false;});
 }
-function refresh() {
-    if(exiting || fetching || Date.now()<settleUntil)return;
+function fetchQuote(symbol,host) {
+    const url="https://"+host+".finance.yahoo.com/v8/finance/chart/"+
+        encodeURIComponent(symbol)+"?interval=5m&range=1d";
+    // A synchronous fetch error must also release the single request slot.
+    return Promise.resolve().then(function(){
+        return fetch(url,{headers:{"User-Agent":"busybar/0.1","Accept":"application/json"}});
+    })
+    .then(function(r){return r.json();})
+    .then(function(body){return parse(body,symbol,Date.now());});
+}
+
+function needsQuote(symbol,now) {
+    return !due[symbol] || now>=due[symbol] || (!quotes[symbol] && !failed[symbol]);
+}
+
+function refresh(manual) {
     const now=Date.now();
+    if(exiting || fetching || now<settleUntil)return;
     preparePages();
     const current=SYMBOLS[currentIndex], next=SYMBOLS[targetIndex()];
-    const wanted=(requested!==null || quotes[current])?next:current;
-    let symbol=!due[wanted] || now>=due[wanted] || (!quotes[wanted] && !failed[wanted])?wanted:null;
-    if(!symbol && (!due[current]||now>=due[current]))symbol=current;
+    let symbol=null;
+    if(requested!==null && needsQuote(next,now))symbol=next;
+    else if(manual===true)return;
+    else if(needsQuote(current,now))symbol=current;
+    else if(needsQuote(next,now))symbol=next;
+    else {
+        // Use idle refresh ticks for the oldest failed symbol, even while paused.
+        for(let i=0;i<SYMBOLS.length;i++) {
+            const candidate=SYMBOLS[i];
+            if(misses[candidate] && now>=due[candidate] && (!symbol || due[candidate]<due[symbol]))symbol=candidate;
+        }
+    }
     if(!symbol)return;
     fetching=true;
-    fetch("https://query2.finance.yahoo.com/v8/finance/chart/"+encodeURIComponent(symbol)+"?interval=5m&range=1d",
-        {headers:{"User-Agent":"busybar/0.1","Accept":"application/json"}})
-    .then(function(r){return r.json();}).then(function(body){
-        const q=parse(body,symbol,Date.now());quotes[symbol]=q;failed[symbol]=false;
-        due[symbol]=Date.now()+REFRESH_MS;
+    fetchQuote(symbol,"query2").catch(function(error){
+        if(exiting)throw error;
+        return fetchQuote(symbol,"query1");
+    }).then(function(q){
+        if(symbol===SYMBOLS[currentIndex] || symbol===SYMBOLS[targetIndex()])quotes[symbol]=q;
+        failed[symbol]=false;
+        unavailable[symbol]=false;
+        misses[symbol]=0;
+        due[symbol]=nextRefresh(q);
         try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}catch(error){console.error("Cache write failed: "+String(error));}
-    }).catch(function(error){failed[symbol]=true;due[symbol]=Date.now()+60000;console.error("Quote failed: "+symbol+": "+String(error));})
-    .then(function(){fetching=false;draw();});
+    }).catch(function(error){
+        failed[symbol]=true;
+        // Retain stale cached charts. Only skip a confirmed cache miss.
+        if(cacheTried[symbol])unavailable[symbol]=!quotes[symbol];
+        misses[symbol]=Math.min(4,(misses[symbol]||0)+1);
+        due[symbol]=Date.now()+60000*Math.pow(2,misses[symbol]-1);
+        console.error("Quote failed: "+symbol+": "+String(error));
+    }).then(function(){fetching=false;draw();});
 }
 preparePages();
-console.info("Stocks 0.4.0 started");
+console.info("Stocks 0.5.0 started");
 draw();refresh();
 const refreshTimer=setInterval(refresh,5000);
 const drawTimer=setInterval(draw,250);

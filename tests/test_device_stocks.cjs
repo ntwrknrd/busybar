@@ -236,3 +236,106 @@ test('pause bars stay separate from the offline retry label',async()=>{
  const rows=s.draws.at(-1).elements[0].data.split('\n').slice(8,13);
  assert.ok(rows.every(row=>row.slice(24,28)==='W.W.'));
 });
+
+function quoteResponses(s,reply){
+ const original=s.ctx.fetch;
+ s.ctx.fetch=(url,options)=>{
+  if(options.method)return original(url,options);
+  s.urls.push(url);
+  const symbol=decodeURIComponent(url.split('/').pop().split('?')[0]);
+  return Promise.resolve({json:async()=>reply(symbol,new URL(url).hostname)});
+ };
+}
+async function tick(s,ms=5000){
+ s.now+=ms;s.tick();await settle();s.frame();await settle();
+}
+test('invalid primary response falls back to validated data from the alternate host',async()=>{
+ const s=await started();
+ quoteResponses(s,(symbol,host)=>payload(host.startsWith('query2')?'WRONG':symbol));
+ await tick(s);
+ assert.deepEqual(s.urls.slice(1).map(url=>new URL(url).hostname),
+  ['query2.finance.yahoo.com','query1.finance.yahoo.com']);
+ assert.equal(JSON.parse(s.cache['quote-v1-AMZN']).symbol,'AMZN');
+ assert.equal(run(s,'failed.AMZN'),false);
+});
+test('cold start skips missing first and consecutive unavailable symbols',async()=>{
+ const s=boot({},true);await settle();
+ assert.equal(s.urls.length,2);
+ quoteResponses(s,symbol=>symbol==='AMD'?payload(symbol):{chart:{error:'missing'}});
+ await tick(s);assert.equal(run(s,'currentIndex'),0);
+ await tick(s);assert.equal(run(s,'currentIndex'),2);
+ assert.equal(s.urls.length,5);
+ assert.match(s.draws.at(-1).elements[1].text,/AMD/);
+});
+test('a bad next symbol cannot stall rotation and recovers on an idle tick',async()=>{
+ const s=await started();
+ s.bad=true;await tick(s);s.bad=false;
+ assert.equal(run(s,'currentIndex'),0);
+ await tick(s);assert.equal(run(s,'currentIndex'),2);
+ ok(s);await settle();await tick(s);
+ await tick(s,50000);
+ assert.match(s.urls.at(-1),/AMZN/);
+ assert.equal(run(s,'misses.AMZN'),0);
+ assert.equal(run(s,'currentIndex'),2);
+ assert.equal(run(s,'Object.keys(quotes).length'),2);
+ turn(s,-1);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),1);
+ assert.equal(run(s,'state(quotes.AMZN,Date.now())'),'OPEN');
+});
+test('outage keeps cached pages rotating and marks them stale until recovery',async()=>{
+ const seed=await started();await tick(seed);
+ const s=boot(seed.cache,true);await settle();
+ await tick(s);await advance(s,5000);
+ assert.equal(run(s,'currentIndex'),1);
+ assert.equal(run(s,'state(quotes.AMZN,Date.now())'),'STALE');
+ assert.equal(s.cache['quote-v1-AMZN'],seed.cache['quote-v1-AMZN']);
+ ok(s);await settle();s.bad=false;
+ await tick(s,55000);
+ assert.equal(run(s,'state(quotes.AMZN,Date.now())'),'OPEN');
+ assert.equal(run(s,'paused'),true);
+});
+test('per-symbol failures back off at one, two, four and eight minutes then reset',async()=>{
+ const s=boot({},true);await settle();ok(s);await settle();
+ const attempts=()=>s.urls.filter(url=>url.includes('/AAPL?')).length;
+ for(const minutes of [1,2,4,8,8]){
+  assert.equal(run(s,'due.AAPL-Date.now()'),minutes*60000);
+  const before=attempts();
+  await tick(s,minutes*60000-1);assert.equal(attempts(),before);
+  await tick(s,1);assert.equal(attempts(),before+2);
+ }
+ s.bad=false;await tick(s,480000);
+ assert.equal(run(s,'misses.AAPL'),0);
+ assert.equal(run(s,'due.AAPL-Date.now()'),300000);
+});
+test('closed quotes poll less often and pre-open refresh respects the session boundary',async()=>{
+ const s=await started();
+ assert.equal(run(s,'nextRefresh(quotes.AAPL)-Date.now()'),300000);
+ run(s,'quotes.AAPL.close=Date.now()');
+ assert.equal(run(s,'nextRefresh(quotes.AAPL)-Date.now()'),600000);
+ run(s,'quotes.AAPL.open=Date.now()+80000;quotes.AAPL.close=Date.now()+3600000');
+ assert.equal(run(s,'nextRefresh(quotes.AAPL)-Date.now()'),80000);
+});
+test('synchronous fetch errors free the request slot and manual retries respect backoff',async()=>{
+ const s=await started(),fetch=s.ctx.fetch;
+ let failures=0;
+ s.ctx.fetch=(url,options)=>{
+  if(options.method)return fetch(url,options);
+  failures++;throw Error('no network');
+ };
+ turn(s,2);await advance(s,250);
+ for(let i=0;i<10;i++)await advance(s,250);
+ assert.equal(failures,2);assert.equal(run(s,'fetching'),false);
+ assert.equal(run(s,'currentIndex'),0);
+ s.ctx.fetch=fetch;turn(s,1);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),3);
+});
+test('all unavailable symbols recover without restarting',async()=>{
+ const s=boot({},true);await settle();
+ run(s,'SYMBOLS.length=3');
+ await tick(s);await tick(s);
+ const attempts=s.urls.length;
+ await tick(s);assert.equal(s.urls.length,attempts);
+ assert.equal(run(s,'currentIndex'),0);
+ s.bad=false;await tick(s,45000);assert.ok(run(s,'quotes.AAPL'));
+ await tick(s);await advance(s,5000);assert.equal(run(s,'currentIndex'),1);
+});
