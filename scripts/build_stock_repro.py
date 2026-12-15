@@ -19,7 +19,7 @@ def build_control(mode: str) -> str:
 
     replace('const APP_ID = "app.ntwrknrd.stocks";', 'const APP_ID = "app.ntwrknrd.repro";')
     replace('path:"scripts/reveal.anim"', 'path:"scripts/reveal24.anim"')
-    replace('console.info("Stocks 0.4.0 started");', f'console.info("REPRO STOCKS {mode} started");')
+    replace('console.info("Stocks 0.5.0 started");', f'console.info("REPRO STOCKS {mode} started");')
     if mode == "nowrite":
         replace(
             'try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}'
@@ -40,8 +40,8 @@ def build_control(mode: str) -> str:
         'console.info("REPRO page "+symbol);currentIndex=index;sceneSymbol=symbol;',
     )
     replace(
-        "const q=parse(body,symbol,Date.now());",
-        'console.info("REPRO quote "+symbol);const q=parse(body,symbol,Date.now());',
+        "due[symbol]=nextRefresh(q);",
+        'console.info("REPRO quote "+symbol);due[symbol]=nextRefresh(q);',
     )
     return source
 

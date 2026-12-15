@@ -32,19 +32,32 @@ exits. Two white bars beside the ticker and `PAUSED` on the rear indicate a
 pause. The wheel and quote updates still work. Resuming gives the current
 symbol a fresh ten-second dwell.
 
-## Data and rendering
+## Quote recovery
 
-Quote requests run one at a time. The five-second refresh timer handles
-ordinary updates. A manual selection can request an uncached quote as soon
-as the wheel settles. During automatic rotation the app prefetches the next
-symbol. While it waits for a valid quote, the current chart stays visible.
-If a selected symbol is unavailable, turn again to move past it.
+Stocks requests one quote at a time. It tries Yahoo's query2 endpoint first,
+then query1 once if the request, JSON decoding or quote validation fails.
+Both endpoints must return the requested symbol and a valid quote. Both
+belong to Yahoo and can fail together.
 
-Each successful quote becomes eligible for refresh after five minutes.
-Failures are eligible for retry after one minute. The app keeps the current
-chart and the selected or upcoming chart in memory. It caches each quote
-separately on the bar. After a restart, cached quotes appear in yellow
-until refreshed. A failed request keeps the last valid quote visible.
+If both attempts fail, a valid cached chart stays in rotation in yellow
+with `STALE` on the rear. Without a cached quote, automatic rotation skips
+the symbol, including the first ticker at startup. If no quotes are available,
+the app keeps retrying. A manual selection waits on the previous chart until
+the quote arrives, the user turns again or the manual hold expires. Explicit
+pause still prevents automatic rotation.
+
+Each failed symbol becomes eligible for retry after one minute, then two,
+four and finally eight minutes between attempts. Success resets the delay.
+The five-second scheduler prioritizes selected, current and upcoming quotes.
+It uses idle ticks to retry other failed symbols, oldest deadline first.
+An uncached wheel selection can fetch as soon as the wheel settles.
+
+Successful quotes become eligible for refresh after five minutes during
+regular trading and ten minutes outside it. If Yahoo gives an earlier
+upcoming open, the quote becomes eligible at that time. The app retains
+only the displayed and upcoming or selected charts in memory. It stores
+each quote separately on the bar. After restart, cached data stays marked
+stale until refreshed.
 
 `CLOSED` means the current time falls outside the provider's regular session;
 extended-hours prices are not requested. During a regular session, quotes older
@@ -66,7 +79,7 @@ uv run scripts/install_device_stocks.py
 ```
 
 Stop Stocks before upgrading. The installer checks serial and firmware, reads
-back uploads and confirms registration. It upgrades bundled versions 0.3.5 and 0.3.6
+back uploads and confirms registration. It upgrades bundled versions 0.3.5, 0.3.6 and 0.4.0
 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with
@@ -80,10 +93,15 @@ node --test tests/test_device_stocks.cjs
 uv run python -m unittest discover -s tests
 ```
 
-Host tests cover parsing, fund NAVs, session labels, rendering, rotation, cache
-recovery, invalid responses, and refresh scheduling. Hardware checks are still
-required for heap limits, Wi-Fi behavior, and the full refresh cycle. On December 15,
-2026, Stocks 0.3.6 passed the one-hour stability check on firmware 1.6.2.
+On December 15, 2026, the isolated diagnostic app ran the Stocks 0.5.0
+scheduler on firmware 1.6.2. With both requests blocked for AAPL and AMD
+and the primary request blocked for AMZN, it displayed AMZN using query1,
+then advanced to ANET. A second run used a copy of the Stocks cache and
+rejected quote requests for 15 seconds. The paused AAPL chart stayed yellow
+until the first retry refreshed it after about a minute. These tests injected
+request failures while Wi-Fi remained connected.
+
+Stocks 0.3.6 passed the one-hour stability check on firmware 1.6.2.
 The chart reveal was verified on the device and uptime advanced by over
 102 minutes without a reboot. Real network-outage testing remains open.
 
