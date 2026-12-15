@@ -20,21 +20,44 @@ custom firmware is no longer the first step for standalone apps.
       include Apple's required attribution. Open-Meteo remains the current source.
 - [ ] Add further forecast pages after the standalone prototype is verified.
 
-## Interactive Stock Navigation
+## On-Device JavaScript Stocks
 
-- [ ] Build and flash an unchanged firmware 1.1.1 image; prove rollback first.
-- [ ] Capture clockwise and counterclockwise encoder events on-device.
-- [ ] Publish authenticated physical-input events over WebSocket.
-- [ ] Add typed event subscription, reconnect, and deduplication to `busylib`.
-- [ ] Generate forward and reverse stock transition sections.
-- [ ] Switch pages without clearing the display or exposing the Apps screen.
-- [ ] Coalesce rapid wheel movement and preserve the selected symbol.
-- [ ] Resume automatic rotation after 30 seconds without input.
-- [ ] Preserve automatic-only behavior on unmodified firmware.
-- [ ] Complete USB and Wi-Fi latency, failover, and soak tests.
+- [x] Verify direct Yahoo HTTPS on official firmware 1.2.4.
+- [x] Port the existing watchlist with price/change views and intraday charts.
+- [x] Cache quotes and distinguish stale data, closed sessions, and daily fund NAVs.
+- [x] Close the 1.2.4 reboot investigation after the 1.6.2 stability check.
+- [x] Capture the reboot over USB and compare rendering, fetching, and serialized
+  requests; see [investigation](plans/2026-09-28-stocks-reboot-investigation.md).
+- [x] Restore the native chart reveal using bicycle1 on 1.6.2.
+- [x] Verify animated Stocks over an hour on 1.6.2 without a device reboot.
+- [x] Retire Mac Stocks. Keep the standalone installer, animation builder,
+      diagnostic controls and shared Python tooling.
 
-The detailed architecture, phases, risks, and acceptance criteria are in
-[the interactive navigation plan](docs/2026-08-13-interactive-stock-navigation.md).
+### Next releases
+
+[Stocks](device-apps/STOCKS.md) runs entirely on the bar. Each phase below
+can ship separately. Keep the current 31-symbol default and test with the
+full watchlist on official firmware before releasing each change.
+
+1. **Navigation.** Use the [firmware input example](https://github.com/busy-app/busybar-firmware/blob/1.6.2/applications_js/app.busy.js_example/scripts/main.js)
+   for wheel selection, OK to pause or resume, and Back to exit. Coalesce
+   rapid turns, keep the current chart visible while loading and resume
+   rotation after 30 idle seconds unless explicitly paused.
+2. **Quote recovery.** Skip unavailable symbols after bounded retries so one
+   missing quote cannot stall rotation. Retry later, retain marked stale
+   quotes, try the alternate Yahoo endpoint and reduce closed-market polling.
+   Verify recovery during a real Wi-Fi outage.
+3. **Settings.** Support editable symbols and aliases, rotation and refresh
+   intervals, percent or point changes, and an animation toggle. Validate
+   settings and preserve them across restarts.
+4. **History and sessions.** Use Start to cycle through 1D, 5D, 1M and 1Y.
+   Align the chart and change baseline for each range. Offer extended hours
+   and distinguish pre-market, regular, after-hours, closed and delayed data.
+   Check heap usage and repeat the animated stability test.
+5. **Displays.** Keep the current chart as the default. Offer a price-focused
+   layout and rear-screen pages for watchlist prices, breadth and top movers.
+6. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
+   Verify a clean install and upgrade before submitting for catalog review.
 
 ## Deferred: Custom Firmware and On-Device Apps
 
@@ -74,16 +97,3 @@ Use only the normal signed `flash_usb` path for the first prototype. Avoid
 signing configuration. If a custom image no longer boots far enough to expose
 the USB updater, recovery requires SWD access, partial disassembly, and the BSB
 debug board.
-
-## On-Device JavaScript Stocks
-
-- [x] Verify direct Yahoo HTTPS on official firmware 1.2.4.
-- [x] Port the existing watchlist with price/change views and intraday charts.
-- [x] Cache quotes and distinguish stale data, closed sessions, and daily fund NAVs.
-- [x] Close the 1.2.4 reboot investigation after the 1.6.2 stability check.
-- [x] Capture the reboot over USB and compare rendering, fetching, and serialized
-  requests; see [investigation](plans/2026-09-28-stocks-reboot-investigation.md).
-- [x] Restore the native chart reveal using bicycle1 on 1.6.2.
-- [x] Verify animated Stocks over an hour on 1.6.2 without a device reboot.
-- [ ] Test Stocks recovery during real network outages.
-- [ ] Reassess JavaScript physical-input support before wheel navigation.

@@ -5,8 +5,7 @@ from datetime import datetime
 from itertools import pairwise
 
 from busybar.anim import AnimSection, encode_anim
-from busybar.animation import smoothstep
-from busybar.stock_animation import FONT
+from busybar.animation import FONT, smoothstep
 
 WIDTH = 72
 HEIGHT = 16
