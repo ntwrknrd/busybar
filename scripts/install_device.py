@@ -15,6 +15,10 @@ ASSETS = {
 ROOT = Path(__file__).resolve().parents[1] / "device-apps"
 
 # Only replace exact files from known releases.
+STOCKS_050 = {
+    "stocks/main.js": "142fcdecddb662e1eb414ef41e7e97695d1025c9d56219cc834b8a792bc2030a",
+    "stocks/manifest.json": "cf85f927d47dd9cc9f70241cd9158e278a79a6da7ce6e9ae7935b99223f7c35c",
+}
 STOCKS_040 = {
     "stocks/main.js": "eeec3322d038918c888a6234f06d096544376628c01c5ce8f0e07b9df5ef2dda",
     "stocks/manifest.json": "5597da39c2460a9099292f19c37daa28d3726eff2996dc83289a3cdbefe6ae01",
@@ -44,6 +48,8 @@ def install(name: str) -> None:
         "appmeta/manifest.json",
     ]
     remote = f"/ext/user_assets/{app_id}"
+    if name == "stocks":
+        files.insert(-1, "appmeta/settings.json")
     bar, route = resolve()
     try:
         if bar.is_cloud:
@@ -60,6 +66,11 @@ def install(name: str) -> None:
             source = root / path
             target = f"{remote}/{path}"
             data = source.read_bytes()
+            if exists and path == "appmeta/settings.json":
+                metadata = bar.storage_list(f"{remote}/appmeta").list
+                if not any(entry.name == "settings.json" for entry in metadata):
+                    pending[target] = data
+                    continue
             if exists:
                 old = bar.storage_read(target)
                 if old == data:
@@ -70,6 +81,7 @@ def install(name: str) -> None:
                     LEGACY.get(key),
                     STOCKS_036.get(key),
                     STOCKS_040.get(key),
+                    STOCKS_050.get(key),
                 ):
                     raise RuntimeError(
                         f"Unknown file at {target}, preserve it before updating"

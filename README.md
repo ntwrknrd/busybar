@@ -99,6 +99,8 @@ stop any running copy of Stocks, and install it once from the repository root.
 uv run scripts/install_device_stocks.py
 ```
 
-Select **Stocks** in Apps on the bar. The app uses its bundled 31-symbol
-watchlist. Mac command-line options, environment overrides and cached quotes
+Select **Stocks** in Apps on the bar. The app starts with a 31-symbol
+watchlist. [Configure Stocks](device-apps/STOCKS.md#settings) to change the
+list, aliases, timing, change format or chart animation without reinstalling.
+Mac command-line options, environment overrides and cached quotes
 do not transfer. See the [standalone roadmap](TODO.md#on-device-javascript-stocks).

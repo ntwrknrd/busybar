@@ -1,10 +1,12 @@
 // BUSY Bar 1.6.2. Direct HTTPS, automatic rotation; no host required.
-const SYMBOLS = ["AAPL", "AMZN", "AMD", "ANET", "AVGO", "CCJ", "CEG", "CSCO", "DBRG", "DELL", "DLR", "^DJI", "EQIX", "GOOG", "HPE", "IBM", "INTC", "LRCX", "META", "MU", "NVDA", "QTUM", "SMR", "^GSPC", "TSM", "VFIAX", "VIGAX", "VLXVX", "VWUAX", "VBTLX", "VWILX"];
-const PIXEL_FONT = {"A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110","E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101","I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111","M":"101111111101101","N":"101111111111101","O":"010101101101010","P":"110101110100100","Q":"010101101111011","R":"110101110101101","S":"011100010001110","T":"111010010010010","U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101","Y":"101101010010010","Z":"111001010100111","0":"111101101101111","1":"010110010010111","2":"110001010100111","3":"110001010001110","4":"101101111001001","5":"111100110001110","6":"011100111101111","7":"111001010010010","8":"111101111101111","9":"111101111001110","+":"000010111010000","-":"000000111000000",".":"000000000000010","^":"010101000000000","/":"001001010100100","~":"000000010101000","%":"101001010100101","?":"110001010000010"," ":"000000000000000"};
+let SYMBOLS = ["AAPL", "AMZN", "AMD", "ANET", "AVGO", "CCJ", "CEG", "CSCO", "DBRG", "DELL", "DLR", "^DJI", "EQIX", "GOOG", "HPE", "IBM", "INTC", "LRCX", "META", "MU", "NVDA", "QTUM", "SMR", "^GSPC", "TSM", "VFIAX", "VIGAX", "VLXVX", "VWUAX", "VBTLX", "VWILX"];
+const PIXEL_FONT = {"=":"000111000111000","A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110","E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101","I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111","M":"101111111101101","N":"101111111111101","O":"010101101101010","P":"110101110100100","Q":"010101101111011","R":"110101110101101","S":"011100010001110","T":"111010010010010","U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101","Y":"101101010010010","Z":"111001010100111","0":"111101101101111","1":"010110010010111","2":"110001010100111","3":"110001010001110","4":"101101111001001","5":"111100110001110","6":"011100111101111","7":"111001010010010","8":"111101111101111","9":"111101111001110","+":"000010111010000","-":"000000111000000",".":"000000000000010","^":"010101000000000","/":"001001010100100","~":"000000010101000","%":"101001010100101","?":"110001010000010"," ":"000000000000000"};
 const APP_ID = "app.ntwrknrd.stocks";
-const REFRESH_MS = 5 * 60 * 1000;
+let refreshMs=300000, rotationMs=10000, pointsMode=false, animate=true;
+let aliases={}, configured=false, readingSettings=false, pendingSettings=null;
+let settingsError=false, lastSettings="";
 const quotes = {};
-const CLOSED_REFRESH_MS = 10 * 60 * 1000;
+
 const due = {};
 const misses = {};
 const unavailable = {};
@@ -18,6 +20,77 @@ let currentIndex = 0, displayedAt = null;
 let requested = null, holdUntil = 0, settleUntil = 0;
 let paused = false, shownPaused = false, exiting = false;
 
+function parseSettings(doc) {
+    const v=doc.values;
+    if(doc.version!==1 || !v || typeof v.watchlist!=="string" || v.watchlist.length>255 ||
+       !number(v.rotation) || v.rotation%1 || v.rotation<5 || v.rotation>120 ||
+       !number(v.refresh) || v.refresh%1 || v.refresh<1 || v.refresh>60 ||
+       (v.change!=="percent" && v.change!=="points") || typeof v.animation!=="boolean")
+        throw new Error("Invalid settings");
+    const list=[], labels={};
+    v.watchlist.split(",").forEach(function(entry){
+        const parts=entry.trim().toUpperCase().split(":");
+        const symbol=parts[0].trim(), label=parts.length===2?parts[1].trim():symbol;
+        if(parts.length>2 || !/^[A-Z0-9^][A-Z0-9.=^-]{0,19}$/.test(symbol) ||
+           !/^[A-Z0-9.=^ -]{1,6}$/.test(label) || list.indexOf(symbol)>=0 || list.length>=31)
+            throw new Error("Invalid watchlist");
+        list.push(symbol);
+        labels[symbol]=label;
+    });
+    return {list:list,labels:labels,values:v};
+}
+
+// Only swap watchlists between display writes, so a late draw cannot
+// commit an index belonging to the previous list.
+function applySettings(config) {
+    const v=config.values, previous=sceneSymbol;
+    SYMBOLS=config.list;
+    aliases=config.labels;
+    currentIndex=Math.max(0,SYMBOLS.indexOf(previous));
+    requested=null;
+    holdUntil=0;
+    displayedAt=null;
+    lastDrawAt=0;
+    rotationMs=v.rotation*1000;
+    pointsMode=v.change==="points";
+    animate=v.animation;
+    [due,misses,failed,unavailable].forEach(function(map){
+        Object.keys(map).forEach(function(key){
+            if(SYMBOLS.indexOf(key)<0)delete map[key];
+        });
+    });
+    if(refreshMs!==v.refresh*60000) {
+        refreshMs=v.refresh*60000;
+        SYMBOLS.forEach(function(symbol){
+            if(!misses[symbol])due[symbol]=quotes[symbol]?nextRefresh(quotes[symbol]):0;
+        });
+    }
+}
+
+function readSettings() {
+    if(exiting || readingSettings)return;
+    readingSettings=true;
+    Promise.resolve().then(function(){
+        return fetch("http://127.0.0.1/api/apps/settings?app_id="+APP_ID);
+    }).then(function(r){return r.json();}).then(function(doc){
+        const raw=JSON.stringify(doc);
+        if(raw!==lastSettings) {
+            pendingSettings=parseSettings(doc);
+            lastSettings=raw;
+        }
+        settingsError=false;
+    }).catch(function(){
+        settingsError=true;
+    }).then(function(){
+        readingSettings=false;
+        if(exiting)return;
+        const startup=!configured;
+        configured=true;
+        draw();
+        if(startup)refresh();
+    });
+}
+
 function handleInput(event) {
     const now=Date.now();
     if(event.key==="encoder" && event.delta) {
@@ -29,7 +102,7 @@ function handleInput(event) {
     } else if(event.key==="ok" && event.action==="short") {
         paused=!paused;
         if(!paused) {
-            holdUntil=requested===null?0:now+10000;
+            holdUntil=requested===null?0:now+rotationMs;
             if(displayedAt!==null)displayedAt=now;
         }
         draw();
@@ -37,6 +110,7 @@ function handleInput(event) {
         exiting=true;
         clearInterval(refreshTimer);
         clearInterval(drawTimer);
+        clearInterval(settingsTimer);
         unbind();
     }
 }
@@ -83,17 +157,24 @@ function parse(body, symbol, now) {
     return q;
 }
 function nextRefresh(q) {
-    if(q.fetchedAt<q.open)return Math.min(q.open,q.fetchedAt+CLOSED_REFRESH_MS);
-    return q.fetchedAt+(q.fetchedAt>=q.close?CLOSED_REFRESH_MS:REFRESH_MS);
+    const closedMs=refreshMs*2;
+    if(q.fetchedAt<q.open)return Math.min(q.open,q.fetchedAt+closedMs);
+    return q.fetchedAt+(q.fetchedAt>=q.close?closedMs:refreshMs);
 }
 function state(q, now) {
-    if (failed[q.symbol] || now < q.fetchedAt || now-q.fetchedAt > REFRESH_MS*3) return "STALE";
+    if (failed[q.symbol] || now < q.fetchedAt || now-q.fetchedAt > refreshMs*3) return "STALE";
     if (q.fund) return "DAILY NAV";
     if (now < q.open || now >= q.close) return "CLOSED";
     return now-q.quoteTime > 20*60000 ? "DELAYED" : "OPEN";
 }
 function change(q) {return (q.price/q.previous-1)*100;}
 function percent(q) {const n=change(q); return (n>=0?"+":"")+n.toFixed(2)+"%";}
+function points(q,compact) {
+    const n=q.price-q.previous, a=Math.abs(n), sign=n>=0?"+":"-";
+    if(!compact || a<999.995)return sign+a.toFixed(2);
+    if(a<999999.5)return sign+a.toFixed(0);
+    return sign+a.toExponential(1).replace("e+","E");
+}
 function frontPercent(q) {
     const n=change(q), sign=n>=0?"+":"-", a=Math.abs(n);
     return sign+(a>999?"999":a>=100?a.toFixed(0):a>=10?a.toFixed(1):a.toFixed(2))+"%";
@@ -121,7 +202,7 @@ function selection(now) {
     if(requested!==null)return now>=settleUntil && quotes[SYMBOLS[requested]]?requested:currentIndex;
     if(paused || now<holdUntil)return currentIndex;
     const next=targetIndex();
-    const advance=displayedAt===null?unavailable[SYMBOLS[currentIndex]]:now-displayedAt>=10000;
+    const advance=displayedAt===null?unavailable[SYMBOLS[currentIndex]]:now-displayedAt>=rotationMs;
     return advance && quotes[SYMBOLS[next]]?next:currentIndex;
 }
 function front(symbol, q, now) {
@@ -136,14 +217,14 @@ function front(symbol, q, now) {
             }
         }
     }
-    label(symbol,0,0,"W",1);
+    label(aliases[symbol]||symbol,0,0,"W",1);
     if(paused)for(let y=0;y<5;y++){dot(24,y,"W");dot(26,y,"W");}
     if(!q) {
         label(failed[symbol]?"RETRYING":"LOADING",28,0,"Y",1);
         label("YAHOO FINANCE",0,10,"C",1);
     } else {
         const status=state(q,now), c=status==="STALE"?"Y":change(q)>=0?"G":"R";
-        label(frontPercent(q),0,11,c,1);
+        label(pointsMode?points(q,true):frontPercent(q),0,11,c,1);
         if(q.points.length < 2) {
             label(q.fund?"DAILY":"NO",28,2,"C",1);
             label(q.fund?"NAV":"CHART",28,10,"C",1);
@@ -170,16 +251,20 @@ function elements(now, reveal, index) {
     const symbol=SYMBOLS[index===undefined?selection(now):index], q=quotes[symbol];
     const e=[{id:"front",type:"xpmbitmap",data:front(symbol,q,now),x:0,y:0,z_index:0,align:"top_left",timeout:DISPLAY_TIMEOUT},
         text("source",symbol+(paused?" / PAUSED":" / Yahoo Finance"),2)];
-    e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+percent(q):"Waiting for quote",18));
+    e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+(pointsMode?points(q,false):percent(q)):"Waiting for quote",18));
     e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
     e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
-    e.push(text("range",q&&q.fund?"Daily NAV / prior close":"Start: prior close",66));
-    if(reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
+    e.push(text("range",settingsError?"CHECK SETTINGS":q&&q.fund?"Daily NAV / prior close":"Start: prior close",66));
+    if(animate && reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
         path:"scripts/reveal.anim",x:28,y:0,z_index:1,align:"top_left",loop:false,timeout:2});
     return e;
 }
 function draw() {
-    if(exiting || drawing || Date.now()<settleUntil)return;
+    if(exiting || !configured || drawing || Date.now()<settleUntil)return;
+    if(pendingSettings) {
+        applySettings(pendingSettings);
+        pendingSettings=null;
+    }
     if(requested===currentIndex || (!paused && Date.now()>=holdUntil))requested=null;
     preparePages();
     if(requested!==null && !quotes[SYMBOLS[requested]])refresh(true);
@@ -218,7 +303,7 @@ function needsQuote(symbol,now) {
 
 function refresh(manual) {
     const now=Date.now();
-    if(exiting || fetching || now<settleUntil)return;
+    if(exiting || !configured || fetching || now<settleUntil)return;
     preparePages();
     const current=SYMBOLS[currentIndex], next=SYMBOLS[targetIndex()];
     let symbol=null;
@@ -239,6 +324,7 @@ function refresh(manual) {
         if(exiting)throw error;
         return fetchQuote(symbol,"query1");
     }).then(function(q){
+        if(SYMBOLS.indexOf(symbol)<0)return;
         if(symbol===SYMBOLS[currentIndex] || symbol===SYMBOLS[targetIndex()])quotes[symbol]=q;
         failed[symbol]=false;
         unavailable[symbol]=false;
@@ -246,6 +332,7 @@ function refresh(manual) {
         due[symbol]=nextRefresh(q);
         try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}catch(error){console.error("Cache write failed: "+String(error));}
     }).catch(function(error){
+        if(SYMBOLS.indexOf(symbol)<0)return;
         failed[symbol]=true;
         // Retain stale cached charts. Only skip a confirmed cache miss.
         if(cacheTried[symbol])unavailable[symbol]=!quotes[symbol];
@@ -254,9 +341,9 @@ function refresh(manual) {
         console.error("Quote failed: "+symbol+": "+String(error));
     }).then(function(){fetching=false;draw();});
 }
-preparePages();
-console.info("Stocks 0.5.0 started");
-draw();refresh();
+console.info("Stocks 0.6.0 started");
+const settingsTimer=setInterval(readSettings,10000);
 const refreshTimer=setInterval(refresh,5000);
 const drawTimer=setInterval(draw,250);
 const unbind=listen("input",handleInput);
+readSettings();

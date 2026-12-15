@@ -76,7 +76,12 @@ class InstallTests(unittest.TestCase):
                         if p.is_file()
                     },
                 )
-                bar.storage_list.return_value.list.append(SimpleNamespace(name=app_id))
+                bar.storage_list.return_value.list.extend(
+                    [
+                        SimpleNamespace(name=app_id),
+                        SimpleNamespace(name="settings.json"),
+                    ]
+                )
                 bar.storage_write.reset_mock()
                 self.run_install(bar, name)
                 bar.storage_write.assert_not_called()
@@ -128,6 +133,31 @@ class InstallTests(unittest.TestCase):
             self.run_install(bar)
         self.assertEqual(
             [call.args[0] for call in bar.storage_write.call_args_list],
-            [f"{REMOTE}/scripts/main.js", f"{REMOTE}/appmeta/manifest.json"],
+            [
+                f"{REMOTE}/scripts/main.js",
+                f"{REMOTE}/appmeta/settings.json",
+                f"{REMOTE}/appmeta/manifest.json",
+            ],
         )
         bar.storage_mkdir.assert_not_called()
+
+    def test_unknown_settings_schema_prevents_any_upgrade_writes(self):
+        bar = self.bar()
+        bar.storage_list.return_value = SimpleNamespace(
+            list=[SimpleNamespace(name=APP_ID), SimpleNamespace(name="settings.json")]
+        )
+        root = installer.ROOT / APP_ID
+        bar.storage_read.side_effect = [
+            b"old",
+            (root / "scripts/reveal.anim").read_bytes(),
+            b"custom schema",
+        ]
+        with (
+            patch.dict(
+                installer.LEGACY,
+                {"stocks/main.js": installer.sha256(b"old").hexdigest()},
+            ),
+            self.assertRaisesRegex(RuntimeError, "settings.json"),
+        ):
+            self.run_install(bar)
+        bar.storage_write.assert_not_called()
