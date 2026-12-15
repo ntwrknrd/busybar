@@ -5,30 +5,46 @@ Finance's unofficial chart endpoint directly over HTTPS; no Mac relay or API key
 is required. A hardware probe verified HTTPS and JSON parsing before installation.
 
 The app uses a built-in 31-symbol watchlist, including indices
-and mutual funds. Each symbol stays visible for at least ten seconds in one
-stable layout: ticker at upper left,
+and mutual funds. Automatic rotation shows each symbol for at least ten seconds.
+The layout places the ticker at upper left,
 percentage change at bottom left, and an intraday sparkline using all 16 rows
-on the right. Version 0.3.6 reveals the new chart from left to right at 24 fps
-when the next quote is ready. The front has no separate price or
-market-status view; those
-details remain on the rear. Symbols without enough chart points show `NO CHART`,
+on the right. The app reveals the new chart from left to right at 24 fps
+when the next quote is ready. Price and market status appear on the rear
+display. Symbols without enough chart points show `NO CHART`,
 or `DAILY NAV` for mutual funds. Change is relative to the
 provider's previous close. The chart starts at that same close, follows today's
 prices, and ends at the quoted price used by the percentage. Its initial segment
 includes the overnight gap. No reference line is drawn. Prices use Yahoo's
 reported currency; quote timestamps on the rear screen are explicitly UTC.
 
-Quote requests run sequentially, at most one per five-second tick. The next symbol is
-prefetched while the current chart is visible. Rotation waits until a valid
-quote for that next symbol is available; delayed or failed requests keep the
-current chart visible. Valid cached quotes can be shown with the stale color.
-Each successful
-symbol becomes eligible for refresh after five minutes; failures retry after
-one minute when the scheduler retries that symbol. Only the current and next symbols are fetched; other symbols wait until they
-approach display. Only those two charts stay parsed in JavaScript memory. Each
-quote is cached separately;
-restarts mark cached data stale until that symbol refreshes successfully. Failed
-fetches retain the last valid quote. Stale prices and charts use yellow.
+## Controls
+
+| Input | Behavior |
+| --- | --- |
+| Clockwise | Next symbol, wrapping from VWILX to AAPL |
+| Counterclockwise | Previous symbol, wrapping from AAPL to VWILX |
+| Short OK | Pause or resume automatic rotation |
+| Short Back | Return to the Stocks Start screen |
+
+Fast turns select the final symbol. Automatic rotation resumes after 30 seconds
+without a turn. An explicit pause lasts until OK is pressed again or the app
+exits. Two white bars beside the ticker and `PAUSED` on the rear indicate a
+pause. The wheel and quote updates still work. Resuming gives the current
+symbol a fresh ten-second dwell.
+
+## Data and rendering
+
+Quote requests run one at a time. The five-second refresh timer handles
+ordinary updates. A manual selection can request an uncached quote as soon
+as the wheel settles. During automatic rotation the app prefetches the next
+symbol. While it waits for a valid quote, the current chart stays visible.
+If a selected symbol is unavailable, turn again to move past it.
+
+Each successful quote becomes eligible for refresh after five minutes.
+Failures are eligible for retry after one minute. The app keeps the current
+chart and the selected or upcoming chart in memory. It caches each quote
+separately on the bar. After a restart, cached quotes appear in yellow
+until refreshed. A failed request keeps the last valid quote visible.
 
 `CLOSED` means the current time falls outside the provider's regular session;
 extended-hours prices are not requested. During a regular session, quotes older
@@ -38,9 +54,7 @@ The display loop is independent of quote refresh. The native bicycle1 animation
 plays once per symbol change when at least two chart points are available.
 Completed frames are renewed every five seconds.
 A 60-second frame lifetime tolerates short stalls without blanking the screen.
-The app currently supports daily charts and automatic rotation. See the
-[standalone roadmap](../TODO.md#on-device-javascript-stocks) for planned controls. The
-JavaScript heap is 256 KiB and chart samples are capped at 72.
+The JavaScript heap is 256 KiB and chart samples are capped at 72.
 
 ## Installation
 
@@ -52,7 +66,7 @@ uv run scripts/install_device_stocks.py
 ```
 
 Stop Stocks before upgrading. The installer checks serial and firmware, reads
-back uploads and confirms registration. It upgrades the bundled 0.3.5 release
+back uploads and confirms registration. It upgrades bundled versions 0.3.5 and 0.3.6
 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with

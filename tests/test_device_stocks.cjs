@@ -8,7 +8,10 @@ function payload(symbol='AAPL') {return {chart:{result:[{meta:{symbol,currency:'
 function boot(cache={},bad=false) {
  const s={now:epoch,cache:{...cache},draws:[],urls:[],bad};
  class Clock extends Date {static now(){return s.now;}}
- s.ctx=vm.createContext({Date:Clock,console:{info(){},error(){}},localStorage:{getItem:k=>s.cache[k]||null,setItem:(k,v)=>{if(s.diskFail)throw Error('full');s.cache[k]=v;}},setInterval:(f,ms)=>{if(ms===5000)s.tick=f;else s.frame=f;},fetch:(url,options)=>{
+ s.cleared=[];
+ s.ctx=vm.createContext({Date:Clock,
+ listen:(type,handler)=>{assert.equal(type,'input');s.input=handler;return ()=>s.input=null;},
+ clearInterval:id=>s.cleared.push(id),console:{info(){},error(){}},localStorage:{getItem:k=>s.cache[k]||null,setItem:(k,v)=>{if(s.diskFail)throw Error('full');s.cache[k]=v;}},setInterval:(f,ms)=>{if(ms===5000)s.tick=f;else s.frame=f;return ms;},fetch:(url,options)=>{
  if(options&&options.method){s.draws.push(JSON.parse(options.body));return Promise.resolve({json:async()=>({result:'OK'})});}
  s.urls.push(url); if(s.bad)return Promise.reject(Error('offline'));
  const symbol=decodeURIComponent(url.split('/').pop().split('?')[0]);return Promise.resolve({json:async()=>payload(symbol)});
@@ -152,4 +155,84 @@ test('restart with a full persistent watchlist only loads two parsed charts',asy
  assert.equal(run(s,'currentIndex'),1);
  assert.deepEqual(Array.from(run(s,'Object.keys(quotes).sort()')),['AMD','AMZN']);
  assert.equal(Object.keys(s.cache).length,31);
+});
+
+function turn(s,delta){s.input({key:'encoder',delta});}
+function ok(s){s.input({key:'ok',action:'short'});}
+async function advance(s,ms){s.now+=ms;s.frame();await settle();}
+async function started(){
+ const s=boot();await settle();await advance(s,0);return s;
+}
+test('wheel wraps in both directions and resumes 30 seconds after the last turn',async()=>{
+ const s=await started();
+ turn(s,-1);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),30);
+ await advance(s,20000);
+ turn(s,1);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),0);
+ s.tick();await settle();await advance(s,29749);
+ assert.equal(run(s,'currentIndex'),0);
+ await advance(s,1);assert.equal(run(s,'currentIndex'),1);
+});
+test('rapid wheel motion requests only the final symbol and leaves two charts',async()=>{
+ const s=await started();
+ turn(s,1);await advance(s,80);turn(s,1);turn(s,2);turn(s,-1);
+ await advance(s,100);assert.equal(s.urls.length,1);
+ await advance(s,150);
+ assert.match(s.urls.at(-1),/ANET/);assert.equal(s.urls.length,2);
+ assert.equal(run(s,'currentIndex'),3);
+ assert.ok(run(s,'Object.keys(quotes).length')<=2);
+});
+test('short OK pauses rotation, keeps manual navigation and resumes with a full dwell',async()=>{
+ const s=await started();
+ for(const action of ['press','long','release'])s.input({key:'ok',action});
+ assert.equal(run(s,'paused'),false);
+ ok(s);await settle();
+ assert.match(s.draws.at(-1).elements[1].text,/PAUSED/);
+ assert.equal(s.draws.at(-1).elements[0].data.split('\n')[8].slice(24,27),'W.W');
+ turn(s,1);await advance(s,200);
+ s.tick();await settle();await advance(s,35000);
+ assert.equal(run(s,'currentIndex'),1);
+ assert.match(s.draws.at(-1).elements[1].text,/AMZN.*PAUSED/);
+ ok(s);await settle();
+ assert.doesNotMatch(s.draws.at(-1).elements[1].text,/PAUSED/);
+ await advance(s,9999);assert.equal(run(s,'currentIndex'),1);
+ await advance(s,1);assert.equal(run(s,'currentIndex'),2);
+});
+test('a stale in-flight prefetch never replaces the final wheel target',async()=>{
+ const s=await started(),fetch=s.ctx.fetch;
+ let finish;
+ s.ctx.fetch=(url,options)=>options.method?fetch(url,options):new Promise(r=>finish=r);
+ s.tick();turn(s,2);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),0);
+ s.ctx.fetch=fetch;
+ finish({json:async()=>payload('AMZN')});await settle();
+ assert.equal(run(s,'currentIndex'),2);
+ assert.ok(!s.draws.some(d=>d.elements[1].text.startsWith('AMZN')));
+});
+test('turns during a display write accumulate from the pending page',async()=>{
+ const s=await started();s.tick();await settle();
+ const fetch=s.ctx.fetch;
+ let finish;
+ s.ctx.fetch=(url,options)=>new Promise(r=>finish=r);
+ turn(s,1);await advance(s,250);turn(s,1);
+ s.ctx.fetch=fetch;finish({json:async()=>({result:'OK'})});await settle();
+ await advance(s,250);assert.equal(run(s,'currentIndex'),2);
+});
+test('offline manual selection holds the chart and allows another selection',async()=>{
+ const s=await started();s.tick();await settle();s.bad=true;
+ turn(s,2);await advance(s,250);assert.equal(run(s,'currentIndex'),0);
+ turn(s,-1);await advance(s,250);assert.equal(run(s,'currentIndex'),1);
+});
+test('Back releases the listener and timers and prevents further draws',async()=>{
+ const s=await started();const count=s.draws.length;
+ s.input({key:'back',action:'short'});
+ assert.deepEqual(s.cleared,[5000,250]);assert.equal(s.input,null);
+ await advance(s,15000);s.tick();assert.equal(s.draws.length,count);assert.equal(s.urls.length,1);
+});
+
+test('pause bars stay separate from the offline retry label',async()=>{
+ const s=boot({},true);await settle();ok(s);await settle();
+ const rows=s.draws.at(-1).elements[0].data.split('\n').slice(8,13);
+ assert.ok(rows.every(row=>row.slice(24,28)==='W.W.'));
 });

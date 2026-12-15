@@ -12,6 +12,35 @@ let sceneSymbol = null, lastDrawAt = 0;
 // Hold the last frame through slow requests; stopped apps still expire.
 const DISPLAY_TIMEOUT = 60;
 let currentIndex = 0, displayedAt = null;
+let requested = null, holdUntil = 0, settleUntil = 0;
+let paused = false, shownPaused = false, exiting = false;
+
+function handleInput(event) {
+    const now=Date.now();
+    if(event.key==="encoder" && event.delta) {
+        // Accumulate detents even while the last page is fetching or drawing.
+        const base=requested===null?currentIndex:requested;
+        requested=(base+event.delta%SYMBOLS.length+SYMBOLS.length)%SYMBOLS.length;
+        settleUntil=now+120;
+        holdUntil=now+30000;
+    } else if(event.key==="ok" && event.action==="short") {
+        paused=!paused;
+        if(!paused) {
+            holdUntil=requested===null?0:now+10000;
+            if(displayedAt!==null)displayedAt=now;
+        }
+        draw();
+    } else if(event.key==="back" && event.action==="short") {
+        exiting=true;
+        clearInterval(refreshTimer);
+        clearInterval(drawTimer);
+        unbind();
+    }
+}
+
+function targetIndex() {
+    return requested===null?(currentIndex+1)%SYMBOLS.length:requested;
+}
 
 function number(n) { return typeof n === "number" && isFinite(n); }
 function valid(q, symbol) {
@@ -57,7 +86,7 @@ function frontPercent(q) {
     return sign+(a>999?"999":a>=100?a.toFixed(0):a>=10?a.toFixed(1):a.toFixed(2))+"%";
 }
 function preparePages() {
-    const current=SYMBOLS[currentIndex], next=SYMBOLS[(currentIndex+1)%SYMBOLS.length];
+    const current=SYMBOLS[currentIndex], next=SYMBOLS[targetIndex()];
     // Keep only two parsed charts in the JS heap. All others remain on storage.
     Object.keys(quotes).forEach(function(symbol){
         if(symbol!==current && symbol!==next) delete quotes[symbol];
@@ -75,7 +104,9 @@ function preparePages() {
     });
 }
 function selection(now) {
-    const next=(currentIndex+1)%SYMBOLS.length;
+    if(requested!==null)return now>=settleUntil && quotes[SYMBOLS[requested]]?requested:currentIndex;
+    if(paused || now<holdUntil)return currentIndex;
+    const next=targetIndex();
     return displayedAt!==null && now-displayedAt>=10000 && quotes[SYMBOLS[next]]?next:currentIndex;
 }
 function front(symbol, q, now) {
@@ -91,8 +122,9 @@ function front(symbol, q, now) {
         }
     }
     label(symbol,0,0,"W",1);
+    if(paused)for(let y=0;y<5;y++){dot(24,y,"W");dot(26,y,"W");}
     if(!q) {
-        label(failed[symbol]?"RETRYING":"LOADING",26,0,"Y",1);
+        label(failed[symbol]?"RETRYING":"LOADING",28,0,"Y",1);
         label("YAHOO FINANCE",0,10,"C",1);
     } else {
         const status=state(q,now), c=status==="STALE"?"Y":change(q)>=0?"G":"R";
@@ -122,7 +154,7 @@ function text(id,value,y) {return {id:id,type:"text",text:value||" ",x:3,y:y,fon
 function elements(now, reveal, index) {
     const symbol=SYMBOLS[index===undefined?selection(now):index], q=quotes[symbol];
     const e=[{id:"front",type:"xpmbitmap",data:front(symbol,q,now),x:0,y:0,z_index:0,align:"top_left",timeout:DISPLAY_TIMEOUT},
-        text("source",symbol+" / Yahoo Finance",2)];
+        text("source",symbol+(paused?" / PAUSED":" / Yahoo Finance"),2)];
     e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+percent(q):"Waiting for quote",18));
     e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
     e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
@@ -132,11 +164,14 @@ function elements(now, reveal, index) {
     return e;
 }
 function draw() {
-    if(drawing)return;
+    if(exiting || drawing || Date.now()<settleUntil)return;
+    if(requested===currentIndex || (!paused && Date.now()>=holdUntil))requested=null;
     preparePages();
+    if(requested!==null && !quotes[SYMBOLS[requested]])refresh();
     const now=Date.now(), index=selection(now), symbol=SYMBOLS[index];
     const changed=symbol!==sceneSymbol;
-    if(!changed && now-lastDrawAt<5000 && !(displayedAt===null && quotes[symbol]))return;
+    const drawPaused=paused;
+    if(!changed && drawPaused===shownPaused && now-lastDrawAt<5000 && !(displayedAt===null && quotes[symbol]))return;
     const ready=!!quotes[symbol];
     drawing=true;
     fetch("http://127.0.0.1/api/display/draw",{method:"POST",headers:{"Content-Type":"application/json"},
@@ -144,18 +179,20 @@ function draw() {
     .then(function(r){return r.json();}).then(function(b){
         if(b.result!=="OK")throw new Error("Display rejected");
         if(ready && (changed || displayedAt===null)) displayedAt=Date.now();
+        shownPaused=drawPaused;
+        if(requested===index)requested=null;
         currentIndex=index;sceneSymbol=symbol;lastDrawAt=now;
     })
     .catch(function(error){console.error("Display unavailable: "+String(error));lastDrawAt=now;})
     .then(function(){drawing=false;});
 }
 function refresh() {
-    if(fetching)return;
+    if(exiting || fetching || Date.now()<settleUntil)return;
     const now=Date.now();
     preparePages();
-    const current=SYMBOLS[currentIndex], next=SYMBOLS[(currentIndex+1)%SYMBOLS.length];
-    const wanted=quotes[current]?next:current;
-    let symbol=!due[wanted]||now>=due[wanted]?wanted:null;
+    const current=SYMBOLS[currentIndex], next=SYMBOLS[targetIndex()];
+    const wanted=(requested!==null || quotes[current])?next:current;
+    let symbol=!due[wanted] || now>=due[wanted] || (!quotes[wanted] && !failed[wanted])?wanted:null;
     if(!symbol && (!due[current]||now>=due[current]))symbol=current;
     if(!symbol)return;
     fetching=true;
@@ -169,7 +206,8 @@ function refresh() {
     .then(function(){fetching=false;draw();});
 }
 preparePages();
-console.info("Stocks 0.3.6 started");
+console.info("Stocks 0.4.0 started");
 draw();refresh();
-setInterval(refresh,5000);
-setInterval(draw,250);
+const refreshTimer=setInterval(refresh,5000);
+const drawTimer=setInterval(draw,250);
+const unbind=listen("input",handleInput);
