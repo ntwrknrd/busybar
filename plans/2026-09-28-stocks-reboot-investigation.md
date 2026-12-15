@@ -232,3 +232,16 @@ handoff, workload isolation, and asset frame-rate differences. The existing
 A successful phase means only that the specific
 workload did not reproduce the fault during its bounded observation window.
 It does not establish that animation, storage, or networking is fault-free.
+
+## December 15, 2026 retest on 1.6.2
+
+The first 338-second full control used a legacy bicycle0 file. Screen samples
+later showed that the chart did not progressively appear with that asset.
+Exclude this run from evidence of successful animation playback.
+
+Stocks 0.3.6 uses the [1.6.2 bicycle1 format](https://github.com/busy-app/busybar-firmware/blob/1.6.2/lib/anim_file/anim_file_format.h).
+Front screen samples showed the chart filling from left to right in about
+one second while the ticker stayed fixed. Subsequent LAN checks found Stocks
+running at every sample, with distinct frames and uptime increasing from
+44m13s to 49m45s. No reboot occurred in this window. USB logs were unavailable.
+The original intercom failure remains unexplained. Longer testing is pending.

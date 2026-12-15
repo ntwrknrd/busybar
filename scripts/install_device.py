@@ -1,0 +1,88 @@
+"""Install a bundled JavaScript app, preserving unrecognized device files."""
+
+from hashlib import sha256
+from pathlib import Path
+
+from busylib.exceptions import BusyBarAPIError
+
+from busybar.device import resolve
+
+ASSETS = {
+    "weather": (),
+    "stocks": ("reveal.anim",),
+    "repro": ("reveal24.anim", "reveal6.anim"),
+}
+ROOT = Path(__file__).resolve().parents[1] / "device-apps"
+
+# Only replace exact files shipped before the firmware 1.6.2 migration.
+LEGACY = {
+    "stocks/reveal.anim": "bdfa65789e588ebbff8157182d6fedf6d667ff97f97c44bf410797a338479cd9",
+    "repro/reveal24.anim": "bdfa65789e588ebbff8157182d6fedf6d667ff97f97c44bf410797a338479cd9",
+    "repro/reveal6.anim": "d5006fff6b25ddff69e1f68b5d2fecaaec58770289f76901b708ba6ae76d3c97",
+    "stocks/manifest.json": "269d61c18a7d55c3528bfb1ea75a649a3655c46f26944ae6368d4183764e3c71",
+    "stocks/main.js": "6c6a9dcaf9fc93af15771a153b649c15811b4e9b1f0bb5073a2ae7c652a83ae8",
+    "weather/manifest.json": "98fdd52d1bb21c0db3b31b5f072f85ddf3d323fc205bdcedf6a18c00b864fbbb",
+    "weather/main.js": "d37e946df6420f673b185582807c8d3d0502f7ca417b1a318d30bfaff95f7708",
+    "repro/manifest.json": "6da0ec48a13b86e4844dde2f61bdb61605b4da146df4c6594c532ec0f4217be3",
+}
+
+
+def install(name: str) -> None:
+    app_id = f"app.ntwrknrd.{name}"
+    root = ROOT / app_id
+    files = [
+        "scripts/main.js",
+        *(f"scripts/{asset}" for asset in ASSETS[name]),
+        "appmeta/manifest.json",
+    ]
+    remote = f"/ext/user_assets/{app_id}"
+    bar, route = resolve()
+    try:
+        if bar.is_cloud:
+            raise RuntimeError("Installation requires a local USB or Wi-Fi connection")
+        version = bar.status_firmware().version
+        if version != "1.6.2":
+            raise RuntimeError(f"Installer supports only firmware 1.6.2, got {version}")
+
+        exists = any(
+            e.name == app_id for e in bar.storage_list("/ext/user_assets").list
+        )
+        pending = {}
+        for path in files:
+            source = root / path
+            target = f"{remote}/{path}"
+            data = source.read_bytes()
+            if exists:
+                old = bar.storage_read(target)
+                if old == data:
+                    continue
+                if sha256(old).hexdigest() != LEGACY.get(f"{name}/{source.name}"):
+                    raise RuntimeError(
+                        f"Unknown file at {target}, preserve it before updating"
+                    )
+            pending[target] = data
+
+        if pending and exists:
+            try:
+                running = bar.api_request("GET", "/api/apps/running")
+            except BusyBarAPIError as exc:
+                if exc.status_code != 404:
+                    raise
+            else:
+                if running["app_id"] == app_id:
+                    raise RuntimeError(f"Stop {app_id} before updating")
+        if not exists:
+            for path in (remote, f"{remote}/appmeta", f"{remote}/scripts"):
+                bar.storage_mkdir(path)
+        for target, data in pending.items():
+            bar.storage_write(target, data)
+            if bar.storage_read(target) != data:
+                raise RuntimeError(f"Upload verification failed: {target}")
+        apps = bar.api_request("GET", "/api/apps/list")["apps"]
+        if not any(app["id"] == app_id for app in apps):
+            raise RuntimeError(f"Firmware did not register {app_id}")
+        print(
+            f"Verified {app_id} via {route.name} on {version}, {len(pending)} files written."
+        )
+    finally:
+        bar.close()

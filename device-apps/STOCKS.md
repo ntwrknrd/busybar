@@ -1,6 +1,6 @@
 # On-device stocks
 
-`app.ntwrknrd.stocks` runs on official BUSY Bar firmware 1.2.4. It fetches Yahoo
+`app.ntwrknrd.stocks` runs on official BUSY Bar firmware 1.6.2. It fetches Yahoo
 Finance's unofficial chart endpoint directly over HTTPS; no Mac relay or API key
 is required. A hardware probe verified HTTPS and JSON parsing before installation.
 
@@ -8,9 +8,8 @@ The app uses the existing CLI's 31-symbol default watchlist, including indices
 and mutual funds. Each symbol stays visible for at least ten seconds in one
 stable layout: ticker at upper left,
 percentage change at bottom left, and an intraday sparkline using all 16 rows
-on the right. Version 0.3.5 temporarily disables the graph-reveal animation
-while the firmware reboot is investigated; transitions still wait for a ready
-chart and replace the complete frame. The front has no separate price or
+on the right. Version 0.3.6 reveals the new chart from left to right at 24 fps
+when the next quote is ready. The front has no separate price or
 market-status view; those
 details remain on the rear. Symbols without enough chart points show `NO CHART`,
 or `DAILY NAV` for mutual funds. Change is relative to the
@@ -35,9 +34,9 @@ fetches retain the last valid quote. Stale prices and charts use yellow.
 extended-hours prices are not requested. During a regular session, quotes older
 than 20 minutes show `DELAYED`. These labels are independent of fetch freshness.
 Yahoo is an unofficial source and may throttle requests or change its schema.
-The display loop is independent of quote refresh. The reusable native reveal
-asset is retained for isolated testing, but `ENABLE_REVEAL` is false by default
-as a temporary mitigation. Completed frames are renewed every five seconds.
+The display loop is independent of quote refresh. The native bicycle1 animation
+plays once per symbol change when at least two chart points are available.
+Completed frames are renewed every five seconds.
 A 60-second frame lifetime tolerates short stalls without blanking the screen.
 This prototype supports daily charts only; wheel input remains deferred. The
 JavaScript heap is 256 KiB and chart samples are capped at 72.
@@ -51,10 +50,9 @@ uv sync --locked
 uv run scripts/install_device_stocks.py
 ```
 
-The installer checks serial and firmware, reads back all uploads, and refuses to
-replace a different existing install. It preserves other apps, including weather.
-Reload Apps with the mode switch and select **Stocks**, then **Start**. Stop with
-the mode switch; firmware 1.2.4 consumes Back while JavaScript is running.
+Stop Stocks before upgrading. The installer checks serial and firmware, reads
+back uploads and confirms registration. It upgrades the bundled 0.3.5 release
+and refuses to replace unknown files. Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with
 `uv run scripts/build_stock_reveal.py`. It masks only the chart region and ends
@@ -104,7 +102,7 @@ A subsequent 0.3.3 check also found the device back at Start/Setup after a scree
 request timeout. The two-chart limit therefore did not eliminate the reported
 exit. The device was left at Start rather than repeatedly relaunched.
 
-Version 0.3.5 disables the reveal as a temporary mitigation. USB traces reproduced
+Version 0.3.5 disabled the reveal as a temporary mitigation. USB traces reproduced
 supervisor intercom error `0x4` with both the production and serialized-request
 builds. A no-animation control ran over nine minutes, rendered all 31 symbols,
 and returned to refreshed AAPL/AMZN pages without rebooting. This is a bounded

@@ -35,5 +35,5 @@ test('phase changes wait for the outstanding quote response',async()=>{
 test('slow asset changes only the frame rate of the original reveal',()=>{
  const original=fs.readFileSync(__dirname+'/../device-apps/app.ntwrknrd.stocks/scripts/reveal.anim');
  const normal=fs.readFileSync(root+'/scripts/reveal24.anim'),slow=fs.readFileSync(root+'/scripts/reveal6.anim');
- assert.deepEqual(normal,original);assert.equal(slow[12],6);slow[12]=24;assert.deepEqual(slow,normal);
+ assert.deepEqual(normal,original);assert.equal(slow[16],6);slow[16]=24;assert.deepEqual(slow,normal);
 });

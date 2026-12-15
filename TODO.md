@@ -3,7 +3,7 @@
 ## On-Device JavaScript Weather
 
 Firmware 1.2.3 introduced an experimental JavaScript runtime and storage-loaded
-apps. The [weather prototype](device-apps/README.md) targets official 1.2.4;
+apps. The [weather prototype](device-apps/README.md) targets official 1.6.2;
 custom firmware is no longer the first step for standalone apps.
 
 - [x] Implement Carmel ZIP 46032 weather, high/low, caching, and retries.
@@ -85,6 +85,6 @@ debug board.
   preserve `/ext/intercom_failure_log.txt` before the next failure.
 - [x] Capture the reboot over USB and compare rendering, fetching, and serialized
   requests; see [investigation](plans/2026-09-28-stocks-reboot-investigation.md).
-- [ ] Validate the no-animation mitigation across longer runs and real network
-  outages; restore the reveal only after its interaction with firmware is understood.
+- [x] Restore the native chart reveal using bicycle1 on 1.6.2.
+- [ ] Run an extended animated Stocks soak and test real network outages.
 - [ ] Reassess JavaScript physical-input support before wheel navigation.

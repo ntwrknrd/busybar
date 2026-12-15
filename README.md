@@ -7,7 +7,7 @@ The `busybar` CLI runs separate applications on a Flipper BUSY Bar:
 - `busybar weather` displays current conditions and short-range forecasts.
 
 An experimental [on-device weather app](device-apps/README.md) runs directly on
-official firmware 1.2.4 without a continuously running Mac process.
+official firmware 1.6.2 without a continuously running Mac process.
 
 The system application keeps CPU, memory, CPU temperature, and ping latency
 visible together in a stable four-cell overview. Each cell includes a compact
@@ -126,4 +126,4 @@ with `Ctrl-C`.
 
 An experimental [on-device stocks app](device-apps/STOCKS.md) fetches quotes over
 Wi-Fi and rotates the existing watchlist without a continuously running Mac.
-It targets official firmware 1.2.4 and preserves the host CLI above.
+It targets official firmware 1.6.2 and preserves the host CLI above.

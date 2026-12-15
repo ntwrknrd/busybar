@@ -1,6 +1,6 @@
 # Isolated animation and HTTPS test
 
-`app.ntwrknrd.repro` is a separate diagnostic app for official firmware 1.2.4.
+`app.ntwrknrd.repro` is a separate diagnostic app for official firmware 1.6.2.
 It does not read or write Stocks' installation, saved quotes, or settings.
 Stop Stocks before starting **Repro Test** from the Apps menu.
 
@@ -26,11 +26,9 @@ The 24 fps asset is identical to Stocks' retained reveal; the six fps asset
 changes only the frame-rate header byte. Its timeout increases from two to five
 seconds so all 23 frames can play.
 
-Upload `scripts/` first and publish `appmeta/manifest.json` last, under
-`/ext/user_assets/app.ntwrknrd.repro/`. Read back all four files and compare
-against the repository before launching. Refuse to overwrite a differing
-installation without first preserving it. Firmware's existing experimental
-Apps flag must be enabled, as it is for Stocks.
+Stop Repro Test before upgrading. Run `uv run scripts/install_device_repro.py`
+from the repository root. The installer verifies all four files and checks
+registration. The two animation assets use the bicycle1 format on 1.6.2.
 
 Connect USB before running. Capture the main CLI's `log info` over Telnet at
 `10.0.4.20:23`. A reboot requires an uptime reset or an explicit supervisor log;
@@ -84,6 +82,7 @@ The builder refuses to overwrite an output and fails if its expected Stocks
 source has changed. It does not install anything. Preserve the test app's
 existing script, stop it, stage and read back the selected control, and publish
 it as the test app's `scripts/main.js`. Keep the original Stocks app untouched.
-The generated scripts matched the exact scripts used in the recorded controls.
+Use commit `9c503c5` for the historical Stocks source. Current controls use
+the 1.6.2 animation assets and Stocks 0.3.6.
 Generated controls should replace only the diagnostic app's entry point, never
 the production Stocks script.

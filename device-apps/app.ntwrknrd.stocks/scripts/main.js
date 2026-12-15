@@ -1,4 +1,4 @@
-// BUSY Bar 1.2.4. Direct HTTPS, automatic rotation; no host required.
+// BUSY Bar 1.6.2. Direct HTTPS, automatic rotation; no host required.
 const SYMBOLS = ["AAPL", "AMZN", "AMD", "ANET", "AVGO", "CCJ", "CEG", "CSCO", "DBRG", "DELL", "DLR", "^DJI", "EQIX", "GOOG", "HPE", "IBM", "INTC", "LRCX", "META", "MU", "NVDA", "QTUM", "SMR", "^GSPC", "TSM", "VFIAX", "VIGAX", "VLXVX", "VWUAX", "VBTLX", "VWILX"];
 const PIXEL_FONT = {"A":"010101111101101","B":"110101110101110","C":"011100100100011","D":"110101101101110","E":"111100110100111","F":"111100110100100","G":"011100101101011","H":"101101111101101","I":"111010010010111","J":"001001001101010","K":"101101110101101","L":"100100100100111","M":"101111111101101","N":"101111111111101","O":"010101101101010","P":"110101110100100","Q":"010101101111011","R":"110101110101101","S":"011100010001110","T":"111010010010010","U":"101101101101111","V":"101101101101010","W":"101101111111101","X":"101101010101101","Y":"101101010010010","Z":"111001010100111","0":"111101101101111","1":"010110010010111","2":"110001010100111","3":"110001010001110","4":"101101111001001","5":"111100110001110","6":"011100111101111","7":"111001010010010","8":"111101111101111","9":"111101111001110","+":"000010111010000","-":"000000111000000",".":"000000000000010","^":"010101000000000","/":"001001010100100","~":"000000010101000","%":"101001010100101","?":"110001010000010"," ":"000000000000000"};
 const APP_ID = "app.ntwrknrd.stocks";
@@ -11,8 +11,6 @@ const cacheTried = {};
 let sceneSymbol = null, lastDrawAt = 0;
 // Hold the last frame through slow requests; stopped apps still expire.
 const DISPLAY_TIMEOUT = 60;
-// Temporary firmware 1.2.4 mitigation; see the reboot investigation.
-const ENABLE_REVEAL = false;
 let currentIndex = 0, displayedAt = null;
 
 function number(n) { return typeof n === "number" && isFinite(n); }
@@ -129,7 +127,7 @@ function elements(now, reveal, index) {
     e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
     e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
     e.push(text("range",q&&q.fund?"Daily NAV / prior close":"Start: prior close",66));
-    if(ENABLE_REVEAL && reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
+    if(reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
         path:"scripts/reveal.anim",x:28,y:0,z_index:1,align:"top_left",loop:false,timeout:2});
     return e;
 }
@@ -171,7 +169,7 @@ function refresh() {
     .then(function(){fetching=false;draw();});
 }
 preparePages();
-console.info("Stocks 0.3.5 started");
+console.info("Stocks 0.3.6 started");
 draw();refresh();
 setInterval(refresh,5000);
 setInterval(draw,250);
