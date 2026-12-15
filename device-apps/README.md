@@ -1,6 +1,6 @@
 # On-device weather prototype
 
-`app.ntwrknrd.weather` runs directly on official BUSY Bar firmware 1.2.4.
+`app.ntwrknrd.weather` runs directly on official BUSY Bar firmware 1.6.2.
 It fetches Carmel, Indiana ZIP 46032 weather from Open-Meteo over the Bar's Wi-Fi
 connection, using the ZIP lookup coordinates 39.9712, -86.1245.
 The Mac is needed only for installation. No API keys or custom firmware are used.
@@ -51,18 +51,16 @@ uv sync --locked
 uv run scripts/install_device_weather.py
 ```
 
-The installer verifies the device serial and firmware version, uploads and reads
-back the two app files, and enables the experimental JavaScript Apps menu using
-`/ext/apps_data/apps_menu/js_apps_enabled`. It preserves existing files and refuses
-to replace a different weather installation. Firmware-provided fallback icons are
-used. The app's own `debug` flag is false, so Developer Mode is not required.
+Stop Carmel Weather before upgrading. The installer verifies the serial and
+firmware, reads back uploads and checks the Apps list. It accepts the previous
+bundled release and refuses to overwrite unknown changes. No Developer Mode
+or experimental menu flag is required.
 
 Reload the Apps menu by moving the mode switch away from Apps and back. Select
 **Carmel Weather**, then **Start**. The prototype uses fixed ZIP 46032 coordinates;
 there is no setup screen yet.
 
-Move the mode switch away from Apps to stop the app. Firmware 1.2.4 consumes the
-Back key while a JavaScript app is running. Display elements expire after ten
+Move the mode switch away from Apps to stop the app. Display elements expire after ten
 seconds without a redraw, so stopped scripts cannot leave permanent overlays.
 
 ## Verification

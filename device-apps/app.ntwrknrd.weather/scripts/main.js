@@ -1,4 +1,4 @@
-// BUSY Bar 1.2.4 / JerryScript. No browser, Node, or host process required.
+// BUSY Bar 1.6.2 / JerryScript. No browser, Node, or host process required.
 const APP_ID = "app.ntwrknrd.weather";
 const CACHE_KEY = "forecast-v4-46032";
 const REFRESH_MS = 15 * 60 * 1000;
