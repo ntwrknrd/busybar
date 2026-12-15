@@ -3,16 +3,16 @@ from __future__ import annotations
 import argparse
 import sys
 
-from busybar import stocks, system, weather
+from busybar import system, weather
 
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         prog="busybar",
         description="BUSY Bar applications",
-        epilog="modes: system, stocks, weather",
+        epilog="modes: system, weather",
     )
-    result.add_argument("mode", choices=("system", "stocks", "weather"))
+    result.add_argument("mode", choices=("system", "weather"))
     return result
 
 
@@ -24,8 +24,6 @@ def main(argv: list[str] | None = None) -> None:
     mode = arguments.pop(0)
     if mode == "system":
         system.main(arguments)
-    elif mode == "stocks":
-        stocks.main(arguments)
     elif mode == "weather":
         weather.main(arguments)
     else:

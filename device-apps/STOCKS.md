@@ -4,7 +4,7 @@
 Finance's unofficial chart endpoint directly over HTTPS; no Mac relay or API key
 is required. A hardware probe verified HTTPS and JSON parsing before installation.
 
-The app uses the existing CLI's 31-symbol default watchlist, including indices
+The app uses a built-in 31-symbol watchlist, including indices
 and mutual funds. Each symbol stays visible for at least ten seconds in one
 stable layout: ticker at upper left,
 percentage change at bottom left, and an intraday sparkline using all 16 rows
@@ -38,7 +38,8 @@ The display loop is independent of quote refresh. The native bicycle1 animation
 plays once per symbol change when at least two chart points are available.
 Completed frames are renewed every five seconds.
 A 60-second frame lifetime tolerates short stalls without blanking the screen.
-This prototype supports daily charts only; wheel input remains deferred. The
+The app currently supports daily charts and automatic rotation. See the
+[standalone roadmap](../TODO.md#on-device-javascript-stocks) for planned controls. The
 JavaScript heap is 256 KiB and chart samples are capped at 72.
 
 ## Installation

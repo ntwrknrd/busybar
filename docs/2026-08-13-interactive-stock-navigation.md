@@ -1,5 +1,9 @@
 # Interactive Stock Navigation Plan
 
+**Superseded December 15, 2026.** The Mac Stocks app is retired. Follow the
+[standalone JavaScript roadmap](../TODO.md#on-device-javascript-stocks).
+The custom firmware and host transport steps below are historical.
+
 ## Goal
 
 Use the BUSY Bar rotary encoder to move through the stock watchlist:

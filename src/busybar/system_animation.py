@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 
 from busybar.anim import AnimSection, encode_anim
-from busybar.stock_animation import FONT
+from busybar.animation import FONT
 
 WIDTH = 72
 HEIGHT = 16

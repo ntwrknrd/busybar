@@ -2,6 +2,15 @@ import struct
 import unittest
 
 from busybar.anim import HEADER_SIZE, SIGNATURE, AnimSection, encode_anim
+from busybar.animation import FONT
+
+
+class PixelFontTests(unittest.TestCase):
+    def test_percent_glyph_has_distinct_dots_and_slash(self) -> None:
+        self.assertEqual(
+            FONT["%"],
+            ("11001", "11010", "00100", "01011", "10011"),
+        )
 
 
 class AnimationEncoderTests(unittest.TestCase):
