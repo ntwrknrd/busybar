@@ -14,7 +14,11 @@ ASSETS = {
 }
 ROOT = Path(__file__).resolve().parents[1] / "device-apps"
 
-# Only replace exact files shipped before the firmware 1.6.2 migration.
+# Only replace exact files from known releases.
+STOCKS_036 = {
+    "stocks/main.js": "7316c45137dabf11e1c7b7caf98e8d62851a13337bb03dffc26257ebc5281699",
+    "stocks/manifest.json": "838e8d0bf5172e32b65842b118c87c60c9017564077653c8f4e1cb47419b96c1",
+}
 LEGACY = {
     "stocks/reveal.anim": "bdfa65789e588ebbff8157182d6fedf6d667ff97f97c44bf410797a338479cd9",
     "repro/reveal24.anim": "bdfa65789e588ebbff8157182d6fedf6d667ff97f97c44bf410797a338479cd9",
@@ -56,7 +60,8 @@ def install(name: str) -> None:
                 old = bar.storage_read(target)
                 if old == data:
                     continue
-                if sha256(old).hexdigest() != LEGACY.get(f"{name}/{source.name}"):
+                key = f"{name}/{source.name}"
+                if sha256(old).hexdigest() not in (LEGACY.get(key), STOCKS_036.get(key)):
                     raise RuntimeError(
                         f"Unknown file at {target}, preserve it before updating"
                     )

@@ -19,7 +19,7 @@ def build_control(mode: str) -> str:
 
     replace('const APP_ID = "app.ntwrknrd.stocks";', 'const APP_ID = "app.ntwrknrd.repro";')
     replace('path:"scripts/reveal.anim"', 'path:"scripts/reveal24.anim"')
-    replace('console.info("Stocks 0.3.6 started");', f'console.info("REPRO STOCKS {mode} started");')
+    replace('console.info("Stocks 0.4.0 started");', f'console.info("REPRO STOCKS {mode} started");')
     if mode == "nowrite":
         replace(
             'try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}'
