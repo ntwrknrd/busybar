@@ -1,5 +1,10 @@
 # Stocks reboot investigation
 
+**Closed December 15, 2026.** Stocks 0.3.6 passed the one-hour stability
+check with animated charts on firmware 1.6.2. Keep the reveal enabled.
+Reopen if a device reboot recurs during Stocks playback. Preserve
+`/ext/intercom_failure_log.txt` immediately and record uptime.
+
 ## Confirmed failure
 
 On September 28, 2026, Stocks 0.3.4 on official firmware 1.2.4 reproduced a
@@ -82,7 +87,7 @@ The no-animation combined run logged successful AAPL rendering at uptime
 had successful display acknowledgements. The firmware update parser also logged
 its scheduled check at 602.887 seconds, without an immediate reboot.
 
-## Mitigation and limits
+## Historical mitigation on 1.2.4
 
 Version 0.3.5 disables only the native reveal through `ENABLE_REVEAL = false`.
 The asset is retained for future isolated tests. Layout, quote source, previous-
@@ -93,14 +98,13 @@ The controls point toward an interaction involving animation and the combined
 workload. They do not prove an animation-library defect: timing, workload, and
 logging can influence reproduction. The short rendering-only and fetch-only
 passes do not establish that either path can never fail alone. No C stack trace
-identifies the original blocked operation. Longer runs and repeat comparisons
-remain necessary; the draft PR should remain open pending stability confidence.
+identifies the original blocked operation.
 
 The JavaScript transition regression and all existing behavior checks pass:
 19 JavaScript tests and 54 Python tests. Raw device reports and temporary test
 scripts remain local; the excerpts here omit device and network identifiers.
 
-## Further debugging
+## Evidence to capture if the failure returns
 
 - Preserve `/ext/intercom_failure_log.txt` immediately after each failure;
   subsequent failures overwrite it. Capture USB Telnet logs before the failure.
@@ -217,11 +221,10 @@ three stable Stocks files. Stocks' original saved-quote file still matched the
 pre-test fixture byte-for-byte before Stocks was restarted. No production
 rendering changes were made and no upstream issue was opened.
 
-Next investigation: measure front-generation duration and allocation behavior;
-compare caching the current page's rendered bitmap against fresh rendering on
+If the reboot returns, measure front-generation duration and allocation behavior.
+Compare caching the current page's rendered bitmap against fresh rendering on
 each five-second renewal, with repeated A/B runs and a longer soak. Preserve
-correct live updates by invalidating on symbol, quote, or status changes. Keep
-the stable no-reveal Stocks build until a real dynamic-chart version passes.
+correct live updates by invalidating on symbol, quote, or status changes.
 
 `scripts/build_stock_repro.py` reproduces all three full-workload control scripts
 exactly, checks the expected source before transforming it, and never installs
@@ -244,4 +247,11 @@ Front screen samples showed the chart filling from left to right in about
 one second while the ticker stayed fixed. Subsequent LAN checks found Stocks
 running at every sample, with distinct frames and uptime increasing from
 44m13s to 49m45s. No reboot occurred in this window. USB logs were unavailable.
-The original intercom failure remains unexplained. Longer testing is pending.
+
+At the later LAN check, Stocks was still running and the front screen changed
+between samples at device uptimes 2h26m15s and 2h26m28s. The operator reported
+no interruptions. Uptime advanced 1h42m15s from the first verified animated
+sample, consistent with elapsed time and well beyond the roughly 170 seconds
+to reboot on 1.2.4. The checks were intermittent. They cannot exclude an app
+restart between samples or identify which change prevented the original
+intercom failure. Real Wi-Fi outage recovery remains a separate test.

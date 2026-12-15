@@ -67,8 +67,10 @@ uv run python -m unittest discover -s tests
 
 Host tests cover parsing, fund NAVs, session labels, rendering, rotation, cache
 recovery, invalid responses, and refresh scheduling. Hardware checks are still
-required for heap limits, Wi-Fi behavior, and the full refresh cycle. Actual
-network-outage testing and an extended soak remain follow-up work.
+required for heap limits, Wi-Fi behavior, and the full refresh cycle. On December 15,
+2026, Stocks 0.3.6 passed the one-hour stability check on firmware 1.6.2.
+The chart reveal was verified on the device and uptime advanced by over
+102 minutes without a reboot. Real network-outage testing remains open.
 
 On September 28, 2026, direct Yahoo HTTPS was verified on the serial-checked Bar
 running official 1.2.4. The installed script and manifest were read back exactly;

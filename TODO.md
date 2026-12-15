@@ -80,11 +80,10 @@ debug board.
 - [x] Verify direct Yahoo HTTPS on official firmware 1.2.4.
 - [x] Port the existing watchlist with price/change views and intraday charts.
 - [x] Cache quotes and distinguish stale data, closed sessions, and daily fund NAVs.
-- [ ] Diagnose the reproduced firmware 1.2.4 reboot: internal intercom lost sync,
-  supervisor error `0x4`, and Wi-Fi deinitialization. Trigger remains unknown;
-  preserve `/ext/intercom_failure_log.txt` before the next failure.
+- [x] Close the 1.2.4 reboot investigation after the 1.6.2 stability check.
 - [x] Capture the reboot over USB and compare rendering, fetching, and serialized
   requests; see [investigation](plans/2026-09-28-stocks-reboot-investigation.md).
 - [x] Restore the native chart reveal using bicycle1 on 1.6.2.
-- [ ] Run an extended animated Stocks soak and test real network outages.
+- [x] Verify animated Stocks over an hour on 1.6.2 without a device reboot.
+- [ ] Test Stocks recovery during real network outages.
 - [ ] Reassess JavaScript physical-input support before wheel navigation.
