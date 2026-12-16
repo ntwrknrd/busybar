@@ -5,6 +5,13 @@ const APP_ID = "app.ntwrknrd.stocks";
 let refreshMs=300000, rotationMs=10000, pointsMode=false, animate=true;
 let aliases={}, configured=false, readingSettings=false, pendingSettings=null;
 let settingsError=false, lastSettings="";
+const ranges=["1d","5d","1mo","1y"], intervals=["5m","1h","1d","1wk"];
+const captions=["1D","5D","1M","1Y"];
+let range=0, wanted=0;
+function cacheKey(symbol) {
+    // Keep the daily cache and at most one historical range per symbol.
+    return (range?"history-v1-":"quote-v1-")+symbol;
+}
 const quotes = {};
 
 const due = {};
@@ -99,12 +106,15 @@ function handleInput(event) {
         requested=(base+event.delta%SYMBOLS.length+SYMBOLS.length)%SYMBOLS.length;
         settleUntil=now+120;
         holdUntil=now+30000;
-    } else if(event.key==="ok" && event.action==="short") {
+    } else if(event.key==="start" && event.action==="short") {
         paused=!paused;
         if(!paused) {
             holdUntil=requested===null?0:now+rotationMs;
             if(displayedAt!==null)displayedAt=now;
         }
+        draw();
+    } else if(event.key==="ok" && event.action==="short") {
+        wanted=(wanted+1)%ranges.length;
         draw();
     } else if(event.key==="back" && event.action==="short") {
         exiting=true;
@@ -127,7 +137,9 @@ function targetIndex() {
 
 function number(n) { return typeof n === "number" && isFinite(n); }
 function valid(q, symbol) {
-    return q && q.symbol === symbol && number(q.price) && q.price > 0 &&
+    return q && (q.range===ranges[range] || (!range && q.range===undefined)) &&
+        (!q.session || (!range && (q.session==="PRE" || q.session==="AFTER") &&
+            q.quoteTime>=q.open && q.quoteTime<q.close)) && q.symbol === symbol && number(q.price) && q.price > 0 &&
         number(q.previous) && q.previous > 0 && number(q.quoteTime) && q.quoteTime > 0 &&
         number(q.fetchedAt) && q.fetchedAt > 0 && number(q.open) && number(q.close) &&
         q.close > q.open && typeof q.currency === "string" && /^[A-Z]{3}$/.test(q.currency) &&
@@ -140,30 +152,64 @@ function parse(body, symbol, now) {
     }
     const result = body.chart.result[0], m = result.meta;
     const raw = result.indicators.quote[0].close || [], times = result.timestamp || [];
-    const clean = [];
-    for (let i = 0; i < raw.length && i < times.length; i++) {
-        if (number(raw[i]) && raw[i] > 0 && number(times[i])) clean.push(raw[i]);
+    if(m.range && m.range!==ranges[range])throw new Error("Wrong range");
+    const periods=m.currentTradingPeriod, regular=periods.regular;
+    const fund=m.instrumentType==="MUTUALFUND";
+    const extended=!range && !fund && m.hasPrePostMarketData!==false;
+    const before=now<regular.start*1000;
+    const window=before?periods.pre:periods.post;
+    const active=extended && window && now>=window.start*1000 && now<window.end*1000 &&
+        (before?window.end<=regular.start && m.regularMarketTime<regular.start:
+            window.start>=regular.end && m.regularMarketTime>=regular.start && m.regularMarketTime*1000<=now);
+    const regularBars=[], trades=[];
+    let last=0;
+    for(let i=0;i<raw.length && i<times.length;i++) {
+        const t=times[i], value=raw[i];
+        if(!number(value) || value<=0 || !number(t) || t<=0 || t*1000>now)continue;
+        if(active && t>=window.start && t<window.end && t>last) {
+            trades.push(value);
+            last=t;
+        } else if(range || fund || (!periods.pre && !periods.post) ||
+                  (t>=regular.start && t<=regular.end))regularBars.push(value);
     }
+    const clean=last?trades:regularBars;
+    // Before the open Yahoo may only supply yesterday's close and pre-market bars.
+    if(extended && before && !last && !clean.length && raw.length && m.regularMarketTime<regular.start)
+        clean.push(m.regularMarketPrice);
+    if(range && !clean.length)throw new Error("No history");
+    const session=last?window:regular;
+    if(last)clean.unshift(m.regularMarketPrice);
     const points = [];
     for (let i = 0; i < Math.min(72, clean.length); i++) {
         points.push(clean[Math.floor(i * (clean.length-1) / Math.max(1,Math.min(72,clean.length)-1))]);
     }
-    const session = m.currentTradingPeriod.regular;
-    const q = {symbol:m.symbol, currency:m.currency, price:m.regularMarketPrice,
-        previous:m.chartPreviousClose || m.previousClose, quoteTime:m.regularMarketTime*1000,
+
+    const q = {symbol:m.symbol, currency:m.currency, range:ranges[range],
+        price:last?clean[clean.length-1]:m.regularMarketPrice,
+        previous:range || last?clean[0]:m.chartPreviousClose || m.previousClose,
+        quoteTime:(last || m.regularMarketTime)*1000,
         fetchedAt:now, open:session.start*1000, close:session.end*1000,
-        fund:m.instrumentType === "MUTUALFUND", points:points};
+        fund:fund, points:points};
+    if(last)q.session=before?"PRE":"AFTER";
+    if(active && !last)q.retrySession=true;
+    if(extended && periods.pre && periods.pre.start*1000>now && periods.pre.start<regular.start)
+        q.nextPre=periods.pre.start*1000;
     if (!valid(q,symbol) || q.quoteTime > now+300000) throw new Error("Invalid quote");
     return q;
 }
 function nextRefresh(q) {
-    const closedMs=refreshMs*2;
-    if(q.fetchedAt<q.open)return Math.min(q.open,q.fetchedAt+closedMs);
-    return q.fetchedAt+(q.fetchedAt>=q.close?closedMs:refreshMs);
+    const closedMs=q.retrySession?refreshMs:refreshMs*2;
+    if(q.fetchedAt<q.open)return Math.min(q.nextPre || q.open,q.fetchedAt+closedMs);
+    if(q.fetchedAt>=q.close)return q.fetchedAt+closedMs;
+    return Math.min(q.close,q.fetchedAt+refreshMs);
 }
 function state(q, now) {
     if (failed[q.symbol] || now < q.fetchedAt || now-q.fetchedAt > refreshMs*3) return "STALE";
     if (q.fund) return "DAILY NAV";
+    if(q.session) {
+        if(now<q.open || now>=q.close)return "STALE";
+        return q.session+(now-q.quoteTime>20*60000?" DELAYED":"");
+    }
     if (now < q.open || now >= q.close) return "CLOSED";
     return now-q.quoteTime > 20*60000 ? "DELAYED" : "OPEN";
 }
@@ -192,7 +238,7 @@ function preparePages() {
         if(quotes[symbol] || cacheTried[symbol])return;
         cacheTried[symbol]=true;
         try {
-            const q=JSON.parse(localStorage.getItem("quote-v1-"+symbol));
+            const q=JSON.parse(localStorage.getItem(cacheKey(symbol)));
             if(valid(q,symbol)){quotes[symbol]=q;failed[symbol]=!due[symbol] || failed[symbol];}
         } catch(error){console.error("Cache unavailable: "+symbol+": "+String(error));}
         unavailable[symbol]=!!misses[symbol] && !quotes[symbol];
@@ -218,6 +264,7 @@ function front(symbol, q, now) {
         }
     }
     label(aliases[symbol]||symbol,0,0,"W",1);
+    label(captions[range]+(q && q.session?(q.session==="PRE"?" PRE":" AFT"):""),0,5,"C",1);
     if(paused)for(let y=0;y<5;y++){dot(24,y,"W");dot(26,y,"W");}
     if(!q) {
         label(failed[symbol]?"RETRYING":"LOADING",28,0,"Y",1);
@@ -229,8 +276,7 @@ function front(symbol, q, now) {
             label(q.fund?"DAILY":"NO",28,2,"C",1);
             label(q.fund?"NAV":"CHART",28,10,"C",1);
         } else {
-            // Start at the percentage baseline, then show today's prices.
-            // The first segment includes the overnight gap.
+            // The plotted endpoints match the reported change.
             const series=[q.previous].concat(q.points);series.push(q.price);
             const min=Math.min.apply(null,series), max=Math.max.apply(null,series);
             let last=null;
@@ -254,7 +300,7 @@ function elements(now, reveal, index) {
     e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+(pointsMode?points(q,false):percent(q)):"Waiting for quote",18));
     e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
     e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
-    e.push(text("range",settingsError?"CHECK SETTINGS":q&&q.fund?"Daily NAV / prior close":"Start: prior close",66));
+    e.push(text("range",settingsError?"CHECK SETTINGS":captions[range]+(range?" / first close":" / prior close"),66));
     if(animate && reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
         path:"scripts/reveal.anim",x:28,y:0,z_index:1,align:"top_left",loop:false,timeout:2});
     return e;
@@ -265,11 +311,20 @@ function draw() {
         applySettings(pendingSettings);
         pendingSettings=null;
     }
+    if(range!==wanted) {
+        range=wanted;
+        [quotes,cacheTried,due,failed,misses,unavailable].forEach(function(map){
+            Object.keys(map).forEach(function(k){delete map[k];});
+        });
+        displayedAt=null;
+        sceneSymbol=null;
+        refresh();
+    }
     if(requested===currentIndex || (!paused && Date.now()>=holdUntil))requested=null;
     preparePages();
     if(requested!==null && !quotes[SYMBOLS[requested]])refresh(true);
     const now=Date.now(), index=selection(now), symbol=SYMBOLS[index];
-    const changed=symbol!==sceneSymbol;
+    const changed=symbol!==sceneSymbol || (displayedAt===null && !!quotes[symbol]);
     const drawPaused=paused;
     if(!changed && drawPaused===shownPaused && now-lastDrawAt<5000 && !(displayedAt===null && quotes[symbol]))return;
     const ready=!!quotes[symbol];
@@ -286,15 +341,19 @@ function draw() {
     .catch(function(error){console.error("Display unavailable: "+String(error));lastDrawAt=now;})
     .then(function(){drawing=false;});
 }
-function fetchQuote(symbol,host) {
+function fetchQuote(symbol,host,selected) {
     const url="https://"+host+".finance.yahoo.com/v8/finance/chart/"+
-        encodeURIComponent(symbol)+"?interval=5m&range=1d";
+        encodeURIComponent(symbol)+"?interval="+intervals[selected]+"&range="+ranges[selected]+
+        "&includePrePost="+(selected===0);
     // A synchronous fetch error must also release the single request slot.
     return Promise.resolve().then(function(){
         return fetch(url,{headers:{"User-Agent":"busybar/0.1","Accept":"application/json"}});
     })
     .then(function(r){return r.json();})
-    .then(function(body){return parse(body,symbol,Date.now());});
+    .then(function(body){
+        if(selected!==range)throw new Error("Range changed");
+        return parse(body,symbol,Date.now());
+    });
 }
 
 function needsQuote(symbol,now) {
@@ -320,28 +379,29 @@ function refresh(manual) {
     }
     if(!symbol)return;
     fetching=true;
-    fetchQuote(symbol,"query2").catch(function(error){
-        if(exiting)throw error;
-        return fetchQuote(symbol,"query1");
+    const selected=range;
+    fetchQuote(symbol,"query2",selected).catch(function(error){
+        if(exiting || range!==selected)throw error;
+        return fetchQuote(symbol,"query1",selected);
     }).then(function(q){
-        if(SYMBOLS.indexOf(symbol)<0)return;
+        if(range!==selected || SYMBOLS.indexOf(symbol)<0)return;
         if(symbol===SYMBOLS[currentIndex] || symbol===SYMBOLS[targetIndex()])quotes[symbol]=q;
         failed[symbol]=false;
         unavailable[symbol]=false;
         misses[symbol]=0;
         due[symbol]=nextRefresh(q);
-        try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}catch(error){console.error("Cache write failed: "+String(error));}
+        try{localStorage.setItem(cacheKey(symbol),JSON.stringify(q));}catch(error){console.error("Cache write failed: "+String(error));}
     }).catch(function(error){
-        if(SYMBOLS.indexOf(symbol)<0)return;
+        if(range!==selected || SYMBOLS.indexOf(symbol)<0)return;
         failed[symbol]=true;
         // Retain stale cached charts. Only skip a confirmed cache miss.
         if(cacheTried[symbol])unavailable[symbol]=!quotes[symbol];
         misses[symbol]=Math.min(4,(misses[symbol]||0)+1);
         due[symbol]=Date.now()+60000*Math.pow(2,misses[symbol]-1);
         console.error("Quote failed: "+symbol+": "+String(error));
-    }).then(function(){fetching=false;draw();});
+    }).then(function(){fetching=false;draw();if(range!==selected)refresh();});
 }
-console.info("Stocks 0.6.0 started");
+console.info("Stocks 0.7.0 started");
 const settingsTimer=setInterval(readSettings,10000);
 const refreshTimer=setInterval(refresh,5000);
 const drawTimer=setInterval(draw,250);

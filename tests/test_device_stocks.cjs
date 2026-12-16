@@ -162,7 +162,7 @@ test('restart with a full persistent watchlist only loads two parsed charts',asy
 });
 
 function turn(s,delta){s.input({key:'encoder',delta});}
-function ok(s){s.input({key:'ok',action:'short'});}
+function togglePause(s){s.input({key:'start',action:'short'});}
 async function advance(s,ms){s.now+=ms;s.frame();await settle();}
 async function started(){
  const s=boot();await settle();await advance(s,0);return s;
@@ -187,18 +187,18 @@ test('rapid wheel motion requests only the final symbol and leaves two charts',a
  assert.equal(run(s,'currentIndex'),3);
  assert.ok(run(s,'Object.keys(quotes).length')<=2);
 });
-test('short OK pauses rotation, keeps manual navigation and resumes with a full dwell',async()=>{
+test('short Start pauses rotation, keeps manual navigation and resumes with a full dwell',async()=>{
  const s=await started();
- for(const action of ['press','long','release'])s.input({key:'ok',action});
+ for(const action of ['press','long','release'])s.input({key:'start',action});
  assert.equal(run(s,'paused'),false);
- ok(s);await settle();
+ togglePause(s);await settle();
  assert.match(s.draws.at(-1).elements[1].text,/PAUSED/);
  assert.equal(s.draws.at(-1).elements[0].data.split('\n')[8].slice(24,27),'W.W');
  turn(s,1);await advance(s,200);
  s.tick();await settle();await advance(s,35000);
  assert.equal(run(s,'currentIndex'),1);
  assert.match(s.draws.at(-1).elements[1].text,/AMZN.*PAUSED/);
- ok(s);await settle();
+ togglePause(s);await settle();
  assert.doesNotMatch(s.draws.at(-1).elements[1].text,/PAUSED/);
  await advance(s,9999);assert.equal(run(s,'currentIndex'),1);
  await advance(s,1);assert.equal(run(s,'currentIndex'),2);
@@ -236,7 +236,7 @@ test('Back releases the listener and timers and prevents further draws',async()=
 });
 
 test('pause bars stay separate from the offline retry label',async()=>{
- const s=boot({},true);await settle();ok(s);await settle();
+ const s=boot({},true);await settle();togglePause(s);await settle();
  const rows=s.draws.at(-1).elements[0].data.split('\n').slice(8,13);
  assert.ok(rows.every(row=>row.slice(24,28)==='W.W.'));
 });
@@ -276,7 +276,7 @@ test('a bad next symbol cannot stall rotation and recovers on an idle tick',asyn
  s.bad=true;await tick(s);s.bad=false;
  assert.equal(run(s,'currentIndex'),0);
  await tick(s);assert.equal(run(s,'currentIndex'),2);
- ok(s);await settle();await tick(s);
+ togglePause(s);await settle();await tick(s);
  await tick(s,50000);
  assert.match(s.urls.at(-1),/AMZN/);
  assert.equal(run(s,'misses.AMZN'),0);
@@ -293,13 +293,13 @@ test('outage keeps cached pages rotating and marks them stale until recovery',as
  assert.equal(run(s,'currentIndex'),1);
  assert.equal(run(s,'state(quotes.AMZN,Date.now())'),'STALE');
  assert.equal(s.cache['quote-v1-AMZN'],seed.cache['quote-v1-AMZN']);
- ok(s);await settle();s.bad=false;
+ togglePause(s);await settle();s.bad=false;
  await tick(s,55000);
  assert.equal(run(s,'state(quotes.AMZN,Date.now())'),'OPEN');
  assert.equal(run(s,'paused'),true);
 });
 test('per-symbol failures back off at one, two, four and eight minutes then reset',async()=>{
- const s=boot({},true);await settle();ok(s);await settle();
+ const s=boot({},true);await settle();togglePause(s);await settle();
  const attempts=()=>s.urls.filter(url=>url.includes('/AAPL?')).length;
  for(const minutes of [1,2,4,8,8]){
   assert.equal(run(s,'due.AAPL-Date.now()'),minutes*60000);
@@ -366,7 +366,7 @@ test('settings select real symbols, render aliases and points, and disable revea
  assert.ok(s.cache['quote-v1-NVDA']);
 });
 test('hot settings preserve pause and the selected symbol across edits and restart',async()=>{
- const s=await started();ok(s);await settle();
+ const s=await started();togglePause(s);await settle();
  s.settings.values.watchlist='MSFT,AAPL:APPLE';
  s.poll();await settle();
  assert.equal(run(s,'currentIndex'),1);
@@ -432,4 +432,118 @@ test('point changes fit seven front characters without clipping the chart',async
   s.ctx.n=n;
   assert.ok(run(s,'points({price:100000+ n,previous:100000},true)').length<=7);
  }
+});
+
+async function cycle(s) {
+ s.input({key:'ok',action:'short'});
+ await settle();await advance(s,250);
+}
+test('Wheel click cycles range and interval without changing pause, ticker or daily cache',async()=>{
+ const s=await started();togglePause(s);await settle();
+ const daily=s.cache['quote-v1-AAPL'];
+ quoteResponses(s,symbol=>{
+  const p=payload(symbol),r=p.chart.result[0];
+  r.indicators.quote[0].close=[null,84,105];
+  return p;
+ });
+ for(const [range,interval] of [['5d','1h'],['1mo','1d'],['1y','1wk'],['1d','5m']]){
+  await cycle(s);
+  const params=new URL(s.urls.at(-1)).searchParams;
+  assert.equal(params.get('range'),range);
+  assert.equal(params.get('interval'),interval);
+  assert.equal(params.get('includePrePost'),String(range==='1d'));
+  assert.equal(run(s,'paused && currentIndex===0'),true);
+  assert.equal(run(s,'quotes.AAPL.range'),range);
+  if(range!=='1d'){
+   assert.equal(s.cache['quote-v1-AAPL'],daily);
+   assert.equal(run(s,'change(quotes.AAPL)'),25);
+   assert.equal(run(s,'points(quotes.AAPL,false)'),'+21.00');
+  }
+ }
+});
+test('offline range changes never present a different range as cached history',async()=>{
+ const s=await started();await cycle(s);s.bad=true;await cycle(s);
+ assert.equal(run(s,'quotes.AAPL'),undefined);
+ await cycle(s);await cycle(s);
+ assert.equal(run(s,'quotes.AAPL.range'),'1d');
+ await cycle(s);
+ assert.equal(run(s,'quotes.AAPL.range'),'5d');
+ assert.equal(run(s,'state(quotes.AAPL,Date.now())'),'STALE');
+});
+test('late responses cannot overwrite the new range',async()=>{
+ const s=await started();let release;
+ quoteResponses(s,symbol=>new Promise(resolve=>release=()=>resolve(payload(symbol))));
+ await cycle(s);await cycle(s);
+ release();await settle();
+ assert.equal(run(s,'quotes.AAPL'),undefined);
+ assert.match(s.urls.at(-1),/range=1mo/);
+ release();await settle();
+ assert.equal(run(s,'quotes.AAPL.range'),'1mo');
+});
+function sessionQuote(s,offset) {
+ const body=payload(),r=body.chart.result[0],t=epoch/1000;
+ const periods=r.meta.currentTradingPeriod;
+ periods.pre={start:t-7200,end:t-3600};
+ periods.post={start:t+3600,end:t+7200};
+ r.timestamp=[t-5500,t-5000,t-3000,t,t+4000,t+4500,t+4600,t+6900];
+ r.indicators.quote[0].close=[106,107,103,105,102,101,null,90];
+ r.meta.regularMarketTime=offset< -3600?t-86400:offset>3600?t+3601:t;
+ s.ctx.body=body;s.now=epoch+offset*1000;
+ return run(s,'parse(body,"AAPL",Date.now())');
+}
+test('pre and after hours use only active bars against the regular close',async()=>{
+ const s=await started();
+ for(const [offset,name,price] of [[-4800,'PRE',107],[4800,'AFTER',101]]){
+  const q=sessionQuote(s,offset);s.ctx.q=q;
+  assert.equal(q.previous,105);assert.equal(q.price,price);
+  assert.equal(q.points.length,3);
+  assert.equal(run(s,'state(q,Date.now())'),name);
+  assert.equal(run(s,'q.quoteTime-=1100000;state(q,Date.now())'),name+' DELAYED');
+  assert.equal(run(s,'state(q,q.close)'),'STALE');
+  assert.equal(run(s,'nextRefresh(q)'),s.now+300000);
+ }
+});
+test('open, closed and unsupported sessions exclude extended prices',async()=>{
+ const s=await started();
+ for(const offset of [100,3700,7300]){
+  const q=sessionQuote(s,offset);
+  assert.deepEqual([...q.points],[103,105]);assert.equal(q.previous,100);
+  assert.equal(q.session,undefined);
+ }
+ sessionQuote(s,4800);
+ s.ctx.body.chart.result[0].meta.hasPrePostMarketData=false;
+ assert.equal(run(s,'parse(body,"AAPL",Date.now()).price'),105);
+ s.ctx.body.chart.result[0].meta.range='5d';
+ assert.throws(()=>run(s,'parse(body,"AAPL",Date.now())'),/Wrong range/);
+});
+
+test('rotating every range bounds parsed charts and stored history per ticker',async()=>{
+ const s=await started();
+ quoteResponses(s,symbol=>{
+  const p=payload(symbol),r=p.chart.result[0];
+  r.timestamp=Array.from({length:288},(_,i)=>epoch/1000-(287-i)*300);
+  r.indicators.quote[0].close=r.timestamp.map((_,i)=>100+i/10);
+  return p;
+ });
+ for(const range of ['5d','1mo','1y','1d']){
+  await cycle(s);
+  for(let i=0;i<31;i++){
+   await tick(s);await tick(s);await advance(s,250);
+   assert.equal(run(s,'range===wanted && quotes[SYMBOLS[currentIndex]].range'),range);
+   assert.ok(run(s,'Object.keys(quotes).length<=2'));
+   assert.ok(run(s,'Object.keys(quotes).every(k=>quotes[k].points.length<=72)'));
+  }
+ }
+ assert.equal(Object.keys(s.cache).length,62);
+});
+test('wheel click on a selected stock preserves its position and ignores long presses',async()=>{
+ const s=await started();
+ turn(s,2);await advance(s,250);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),2);
+ for(const action of ['press','long','release'])s.input({key:'ok',action});
+ assert.equal(run(s,'wanted'),0);
+ await cycle(s);
+ assert.equal(run(s,'currentIndex'),2);
+ assert.equal(run(s,'quotes.AMD.range'),'5d');
+ assert.equal(run(s,'paused'),false);
 });

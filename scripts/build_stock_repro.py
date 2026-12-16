@@ -19,14 +19,14 @@ def build_control(mode: str) -> str:
 
     replace('const APP_ID = "app.ntwrknrd.stocks";', 'const APP_ID = "app.ntwrknrd.repro";')
     replace('path:"scripts/reveal.anim"', 'path:"scripts/reveal24.anim"')
-    replace('console.info("Stocks 0.6.0 started");', f'console.info("REPRO STOCKS {mode} started");')
+    replace('console.info("Stocks 0.7.0 started");', f'console.info("REPRO STOCKS {mode} started");')
     # The isolated app has no Stocks settings schema. Use the baseline list.
     replace("const settingsTimer=setInterval(readSettings,10000);", "")
     replace("clearInterval(settingsTimer);", "")
     replace("\nreadSettings();", "\nconfigured=true;draw();refresh();")
     if mode == "nowrite":
         replace(
-            'try{localStorage.setItem("quote-v1-"+symbol,JSON.stringify(q));}'
+            'try{localStorage.setItem(cacheKey(symbol),JSON.stringify(q));}'
             'catch(error){console.error("Cache write failed: "+String(error));}',
             "// Cache writes disabled for isolation.",
         )

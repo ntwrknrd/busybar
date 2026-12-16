@@ -7,15 +7,12 @@ is required. A hardware probe verified HTTPS and JSON parsing before installatio
 The default watchlist includes 31 symbols, including indices and mutual funds.
 By default, automatic rotation shows each symbol for at least ten seconds.
 The layout places the ticker at upper left,
-percentage or point change at bottom left, and an intraday sparkline using all 16 rows
+percentage or point change at bottom left, and a sparkline using all 16 rows
 on the right. The app reveals the new chart from left to right at 24 fps
 when the next quote is ready. Price and market status appear on the rear
 display. Symbols without enough chart points show `NO CHART`,
-or `DAILY NAV` for mutual funds. Change is relative to the
-provider's previous close. The chart starts at that same close, follows today's
-prices, and ends at the quoted price used by the percentage. Its initial segment
-includes the overnight gap. No reference line is drawn. Prices use Yahoo's
-reported currency; quote timestamps on the rear screen are explicitly UTC.
+or `DAILY NAV` for mutual funds. Prices use Yahoo's reported currency.
+The rear screen shows quote timestamps in UTC.
 
 ## Controls
 
@@ -23,18 +20,44 @@ reported currency; quote timestamps on the rear screen are explicitly UTC.
 | --- | --- |
 | Clockwise | Next symbol, wrapping from last to first |
 | Counterclockwise | Previous symbol, wrapping from first to last |
-| Short OK | Pause or resume automatic rotation |
+| Click wheel | Cycle 1D, 5D, 1M and 1Y for the current ticker |
+| Short Start/Stop | Pause or resume automatic rotation |
 | Short Back | Return to the Stocks Start screen |
 
 Fast turns select the final symbol. Automatic rotation resumes after 30 seconds
-without a turn. An explicit pause lasts until OK is pressed again or the app
+without a turn. An explicit pause lasts until Start/Stop is pressed again or the app
 exits. Two white bars beside the ticker and `PAUSED` on the rear indicate a
 pause. The wheel and quote updates still work. Resuming gives the current
 symbol the full configured rotation interval.
 
+## History and sessions
+
+Click the wheel to change the range. The range stays selected across symbols
+until you change it or restart Stocks. To compare several ranges on one stock,
+press Start/Stop to pause rotation, then click the wheel. Press Start/Stop
+again to resume. The range appears below the ticker.
+
+| Range | Yahoo interval | Change measured from |
+| --- | --- | --- |
+| 1D (startup) | Five minutes | Previous regular close |
+| 5D | One hour | First valid hourly close |
+| 1M | One day | First valid daily close |
+| 1Y | One week | First valid weekly close |
+
+The first and last plotted prices match the point and percentage calculation.
+Longer ranges end at the latest regular price. These are price changes,
+without reinvested dividends.
+
+On 1D, Stocks automatically uses Yahoo's pre-market or after-hours bars
+when available. The chart follows that session from the most recent regular
+close to the latest valid bar. Look for `PRE` or `AFT` below the ticker and
+`PRE` or `AFTER` on the rear. Session times come from Yahoo for each symbol.
+If there are no valid extended bars, Stocks uses regular prices. Mutual funds
+keep the daily NAV label. Stocks only displays quotes and cannot place orders.
+
 ## Settings
 
-Stocks 0.6.0 stores preferences on the bar using firmware 1.6.2 app settings.
+Stocks 0.7.0 stores preferences on the bar using firmware 1.6.2 app settings.
 Run these commands from the repository root with the same local connection
 and device serial used for installation. With no arguments the helper reads
 the current preferences. Updates preserve omitted fields.
@@ -52,7 +75,7 @@ uv run scripts/configure_device_stocks.py --reset
 | --- | --- | --- |
 | `--watchlist` | 1-31 unique Yahoo symbols, up to 255 characters total | Original 31 symbols |
 | `--rotation` | 5-120 seconds per symbol | 10 |
-| `--refresh` | 1-60 minutes during regular trading | 5 |
+| `--refresh` | 1-60 minutes during active trading | 5 |
 | `--change` | `percent` or `points`, relative to the previous close | `percent` |
 | `--animation`, `--no-animation` | Enable or disable the chart reveal | Enabled |
 | `--reset` | Restore all defaults, including the watchlist | |
@@ -91,15 +114,15 @@ It uses idle ticks to retry other failed symbols, oldest deadline first.
 An uncached wheel selection can fetch as soon as the wheel settles.
 
 Quotes become eligible for refresh after the configured interval during
-regular trading and twice that interval outside it. If Yahoo gives an earlier
-upcoming open, the quote becomes eligible at that time. The app retains
-only the displayed and upcoming or selected charts in memory. It stores
-each quote separately on the bar. After restart, cached data stays marked
-stale until refreshed.
+active trading and twice that interval while closed. Known session boundaries
+can trigger earlier refreshes. The app retains only the displayed and upcoming
+or selected charts in memory. It stores the daily chart and the last successful
+historical range separately per symbol. After a restart or range change, a
+matching cached chart stays marked stale until refreshed.
 
-`CLOSED` means the current time falls outside the provider's regular session;
-extended-hours prices are not requested. During a regular session, quotes older
-than 20 minutes show `DELAYED`. These labels are independent of fetch freshness.
+`OPEN` and `CLOSED` refer to regular trading. During an active session a
+quote older than 20 minutes shows `DELAYED`. An expired extended session
+shows `STALE` until replaced.
 Yahoo is an unofficial source and may throttle requests or change its schema.
 The display loop is independent of quote refresh. When enabled, the native bicycle1 animation
 plays once per symbol change when at least two chart points are available.
@@ -118,7 +141,7 @@ uv run scripts/install_device_stocks.py
 
 Stop Stocks before upgrading. The installer checks serial and firmware, reads
 back uploads and confirms registration. It upgrades bundled versions 0.3.5, 0.3.6,
-0.4.0 and 0.5.0 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
+0.4.0, 0.5.0 and 0.6.0 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with
 `uv run scripts/build_stock_reveal.py`. It masks only the chart region and ends
@@ -130,6 +153,16 @@ fully transparent; it contains no quote data.
 node --test tests/test_device_stocks.cjs
 uv run python -m unittest discover -s tests
 ```
+
+On December 15, 2026, Stocks 0.7.0 on firmware 1.6.2 paused on AAPL
+with Start/Stop and cycled through all four ranges using wheel clicks
+via the input API. The 1D chart used live after-hours bars. Pre-market
+coverage used test data. After resuming, the animated display showed
+31 distinct tickers and wrapped to AAPL over 340 seconds without a reboot.
+The cache held 22 after-hours quotes, eight other refreshed daily quotes
+and a stale DBRG entry from September. The heap limit remained 256 KiB.
+Tests checked the two-chart and 72-sample limits. Peak heap use was
+unavailable.
 
 On December 15, 2026, the isolated diagnostic app ran the Stocks 0.5.0
 scheduler on firmware 1.6.2. With both requests blocked for AAPL and AMD
