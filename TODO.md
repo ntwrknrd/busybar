@@ -48,14 +48,8 @@ custom firmware is no longer the first step for standalone apps.
       and optional rear page rotation. Keep chart and quote defaults.
 - [ ] Verify Stocks recovery during a real Wi-Fi outage on firmware 1.6.2.
 
-### Next releases
-
-[Stocks](device-apps/STOCKS.md) runs entirely on the bar. Each phase below
-can ship separately. Keep the current 31-symbol default and test with the
-full watchlist on official firmware before releasing each change.
-
-1. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
-   Verify a clean install and upgrade before submitting for catalog review.
+Keep the default 31-symbol watchlist and test it on official firmware
+before each Stocks release.
 
 ## Deferred: Custom Firmware and On-Device Apps
 
