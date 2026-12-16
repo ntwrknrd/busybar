@@ -4,10 +4,10 @@
 Finance's unofficial chart endpoint directly over HTTPS; no Mac relay or API key
 is required. A hardware probe verified HTTPS and JSON parsing before installation.
 
-The app uses a built-in 31-symbol watchlist, including indices
-and mutual funds. Automatic rotation shows each symbol for at least ten seconds.
+The default watchlist includes 31 symbols, including indices and mutual funds.
+By default, automatic rotation shows each symbol for at least ten seconds.
 The layout places the ticker at upper left,
-percentage change at bottom left, and an intraday sparkline using all 16 rows
+percentage or point change at bottom left, and an intraday sparkline using all 16 rows
 on the right. The app reveals the new chart from left to right at 24 fps
 when the next quote is ready. Price and market status appear on the rear
 display. Symbols without enough chart points show `NO CHART`,
@@ -21,8 +21,8 @@ reported currency; quote timestamps on the rear screen are explicitly UTC.
 
 | Input | Behavior |
 | --- | --- |
-| Clockwise | Next symbol, wrapping from VWILX to AAPL |
-| Counterclockwise | Previous symbol, wrapping from AAPL to VWILX |
+| Clockwise | Next symbol, wrapping from last to first |
+| Counterclockwise | Previous symbol, wrapping from first to last |
 | Short OK | Pause or resume automatic rotation |
 | Short Back | Return to the Stocks Start screen |
 
@@ -30,7 +30,45 @@ Fast turns select the final symbol. Automatic rotation resumes after 30 seconds
 without a turn. An explicit pause lasts until OK is pressed again or the app
 exits. Two white bars beside the ticker and `PAUSED` on the rear indicate a
 pause. The wheel and quote updates still work. Resuming gives the current
-symbol a fresh ten-second dwell.
+symbol the full configured rotation interval.
+
+## Settings
+
+Stocks 0.6.0 stores preferences on the bar using firmware 1.6.2 app settings.
+Run these commands from the repository root with the same local connection
+and device serial used for installation. With no arguments the helper reads
+the current preferences. Updates preserve omitted fields.
+
+```fish
+uv run scripts/configure_device_stocks.py
+uv run scripts/configure_device_stocks.py --watchlist 'AAPL,MSFT,^GSPC:SP500'
+uv run scripts/configure_device_stocks.py --rotation 8 --refresh 3
+uv run scripts/configure_device_stocks.py --change points --no-animation
+uv run scripts/configure_device_stocks.py --change percent --animation
+uv run scripts/configure_device_stocks.py --reset
+```
+
+| Option | Accepted values | Default |
+| --- | --- | --- |
+| `--watchlist` | 1-31 unique Yahoo symbols, up to 255 characters total | Original 31 symbols |
+| `--rotation` | 5-120 seconds per symbol | 10 |
+| `--refresh` | 1-60 minutes during regular trading | 5 |
+| `--change` | `percent` or `points`, relative to the previous close | `percent` |
+| `--animation`, `--no-animation` | Enable or disable the chart reveal | Enabled |
+| `--reset` | Restore all defaults, including the watchlist | |
+
+Separate entries with commas. Append a colon and a short display name for
+an alias, for example `BTC-USD:BTC`. Symbols may have up to 20 characters.
+Labels are limited to six characters, so longer symbols need aliases.
+The rear display, quote requests and cache use the actual symbol. The
+helper checks syntax. Yahoo availability and chart coverage vary.
+
+Stocks reads settings at startup and every ten seconds. It starts with the
+first symbol. Live edits keep the current ticker if present and preserve
+pause. If a settings read fails or validation fails, the rear display says
+`CHECK SETTINGS`. Stocks keeps the last working configuration for that run
+or uses the bundled defaults at startup. Correct the settings or use
+`--reset`. The helper never needs to stay running.
 
 ## Quote recovery
 
@@ -52,8 +90,8 @@ The five-second scheduler prioritizes selected, current and upcoming quotes.
 It uses idle ticks to retry other failed symbols, oldest deadline first.
 An uncached wheel selection can fetch as soon as the wheel settles.
 
-Successful quotes become eligible for refresh after five minutes during
-regular trading and ten minutes outside it. If Yahoo gives an earlier
+Quotes become eligible for refresh after the configured interval during
+regular trading and twice that interval outside it. If Yahoo gives an earlier
 upcoming open, the quote becomes eligible at that time. The app retains
 only the displayed and upcoming or selected charts in memory. It stores
 each quote separately on the bar. After restart, cached data stays marked
@@ -63,7 +101,7 @@ stale until refreshed.
 extended-hours prices are not requested. During a regular session, quotes older
 than 20 minutes show `DELAYED`. These labels are independent of fetch freshness.
 Yahoo is an unofficial source and may throttle requests or change its schema.
-The display loop is independent of quote refresh. The native bicycle1 animation
+The display loop is independent of quote refresh. When enabled, the native bicycle1 animation
 plays once per symbol change when at least two chart points are available.
 Completed frames are renewed every five seconds.
 A 60-second frame lifetime tolerates short stalls without blanking the screen.
@@ -79,8 +117,8 @@ uv run scripts/install_device_stocks.py
 ```
 
 Stop Stocks before upgrading. The installer checks serial and firmware, reads
-back uploads and confirms registration. It upgrades bundled versions 0.3.5, 0.3.6 and 0.4.0
-and refuses to replace unknown files. Select **Stocks** in Apps and start it.
+back uploads and confirms registration. It upgrades bundled versions 0.3.5, 0.3.6,
+0.4.0 and 0.5.0 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with
 `uv run scripts/build_stock_reveal.py`. It masks only the chart region and ends

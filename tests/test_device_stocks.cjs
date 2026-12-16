@@ -3,15 +3,18 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path');
 const root=path.join(__dirname,'../device-apps/app.ntwrknrd.stocks');
 const source=fs.readFileSync(root+'/scripts/main.js','utf8');
+const schema=JSON.parse(fs.readFileSync(root+'/appmeta/settings.json'));
+const defaults=Object.fromEntries(Object.entries(schema.fields).map(([k,v])=>[k,v.default]));
 const epoch=1800000000000;
 function payload(symbol='AAPL') {return {chart:{result:[{meta:{symbol,currency:'USD',regularMarketPrice:105,chartPreviousClose:100,regularMarketTime:epoch/1000,currentTradingPeriod:{regular:{start:epoch/1000-3600,end:epoch/1000+3600}},instrumentType:'EQUITY'},timestamp:[1,2,3],indicators:{quote:[{close:[100,null,105]}]}}]}};}
-function boot(cache={},bad=false) {
+function boot(cache={},bad=false,settings={}) {
  const s={now:epoch,cache:{...cache},draws:[],urls:[],bad};
  class Clock extends Date {static now(){return s.now;}}
- s.cleared=[];
+ s.cleared=[];s.settings={version:1,values:{...defaults,...settings}};
  s.ctx=vm.createContext({Date:Clock,
  listen:(type,handler)=>{assert.equal(type,'input');s.input=handler;return ()=>s.input=null;},
- clearInterval:id=>s.cleared.push(id),console:{info(){},error(){}},localStorage:{getItem:k=>s.cache[k]||null,setItem:(k,v)=>{if(s.diskFail)throw Error('full');s.cache[k]=v;}},setInterval:(f,ms)=>{if(ms===5000)s.tick=f;else s.frame=f;return ms;},fetch:(url,options)=>{
+ clearInterval:id=>s.cleared.push(id),console:{info(){},error(){}},localStorage:{getItem:k=>s.cache[k]||null,setItem:(k,v)=>{if(s.diskFail)throw Error('full');s.cache[k]=v;}},setInterval:(f,ms)=>{if(ms===5000)s.tick=f;else if(ms===10000)s.poll=f;else s.frame=f;return ms;},fetch:(url,options)=>{
+ if(url.includes("/api/apps/settings"))return Promise.resolve({json:async()=>s.settings});
  if(options&&options.method){s.draws.push(JSON.parse(options.body));return Promise.resolve({json:async()=>({result:'OK'})});}
  s.urls.push(url); if(s.bad)return Promise.reject(Error('offline'));
  const symbol=decodeURIComponent(url.split('/').pop().split('?')[0]);return Promise.resolve({json:async()=>payload(symbol)});
@@ -84,7 +87,8 @@ test('slow quote fetch holds the current chart without concurrent display writes
  const s=boot();await settle();
  let finishDraw;
  s.ctx.fetch=(url,options)=>{
-  if(options&&options.method){s.draws.push(JSON.parse(options.body));return new Promise(r=>finishDraw=r);}
+  if(url.includes("/api/apps/settings"))return Promise.resolve({json:async()=>s.settings});
+ if(options&&options.method){s.draws.push(JSON.parse(options.body));return new Promise(r=>finishDraw=r);}
   return new Promise(()=>{});
  };
  s.now+=10000;s.tick();s.frame();const count=s.draws.length;
@@ -227,7 +231,7 @@ test('offline manual selection holds the chart and allows another selection',asy
 test('Back releases the listener and timers and prevents further draws',async()=>{
  const s=await started();const count=s.draws.length;
  s.input({key:'back',action:'short'});
- assert.deepEqual(s.cleared,[5000,250]);assert.equal(s.input,null);
+ assert.deepEqual(s.cleared,[5000,250,10000]);assert.equal(s.input,null);
  await advance(s,15000);s.tick();assert.equal(s.draws.length,count);assert.equal(s.urls.length,1);
 });
 
@@ -338,4 +342,94 @@ test('all unavailable symbols recover without restarting',async()=>{
  assert.equal(run(s,'currentIndex'),0);
  s.bad=false;await tick(s,45000);assert.ok(run(s,'quotes.AAPL'));
  await tick(s);await advance(s,5000);assert.equal(run(s,'currentIndex'),1);
+});
+
+test('settings select real symbols, render aliases and points, and disable reveals',async()=>{
+ const s=boot({},false,{watchlist:' nvda:chip, ^gspc:SP500 ',rotation:6,refresh:2,change:'points',animation:false});
+ await settle();await advance(s,0);
+ assert.match(s.urls[0],/NVDA\?/);
+ assert.deepEqual(Array.from(run(s,'SYMBOLS')),['NVDA','^GSPC']);
+ assert.equal(run(s,'due.NVDA-Date.now()'),120000);
+ assert.equal(run(s,'nextRefresh({...quotes.NVDA,close:Date.now()})-Date.now()'),240000);
+ assert.equal(run(s,'points({...quotes.NVDA,price:96.5},true)'),'-3.50');
+ assert.equal(run(s,'points({price:99.1,previous:95.5},true)'),'+3.60');
+ const page=s.draws.at(-1);
+ assert.equal(page.elements[0].data,run(s,'front("CHIP",quotes.NVDA,Date.now())'));
+ assert.match(page.elements[1].text,/NVDA/);
+ assert.match(page.elements[2].text,/\+5\.00$/);
+ await tick(s);await advance(s,999);
+ assert.equal(run(s,'currentIndex'),0);
+ await advance(s,1);
+ assert.equal(run(s,'currentIndex'),1);
+ assert.match(s.urls.at(-1),/%5EGSPC/);
+ assert.ok(s.draws.every(d=>d.elements.every(e=>e.type!=='animation')));
+ assert.ok(s.cache['quote-v1-NVDA']);
+});
+test('hot settings preserve pause and the selected symbol across edits and restart',async()=>{
+ const s=await started();ok(s);await settle();
+ s.settings.values.watchlist='MSFT,AAPL:APPLE';
+ s.poll();await settle();
+ assert.equal(run(s,'currentIndex'),1);
+ assert.equal(run(s,'paused'),true);
+ s.settings.values.watchlist='MSFT';
+ s.poll();await settle();await tick(s);
+ assert.equal(run(s,'currentIndex'),0);
+ assert.match(s.draws.at(-1).elements[1].text,/MSFT.*PAUSED/);
+ turn(s,-1);await advance(s,250);
+ assert.equal(run(s,'currentIndex'),0);
+ const restart=boot(s.cache,false,s.settings.values);await settle();
+ assert.deepEqual(Array.from(run(restart,'SYMBOLS')),['MSFT']);
+ assert.match(restart.urls[0],/MSFT/);
+});
+test('invalid documents leave the last good settings in effect',async()=>{
+ const s=boot({},false,{watchlist:'AMD'});await settle();
+ for(const bad of [{watchlist:''},{watchlist:'aapl,AAPL'},{watchlist:'AMP,'},{watchlist:'FOO:TOOLONG'},
+  {watchlist:'X?foo'},{watchlist:'X:Y:Z'},{watchlist:Array.from({length:32},(_,i)=>'A'+i).join(',')},
+  {rotation:4},{rotation:121},{refresh:0},{refresh:2.5},{change:'price'},{animation:1}]){
+  s.settings.values={...defaults,...bad};s.poll();await settle();
+  assert.equal(run(s,'settingsError'),true);
+  assert.deepEqual(Array.from(run(s,'SYMBOLS')),['AMD']);
+ }
+ s.settings.values={...defaults};s.poll();await settle();
+ assert.equal(run(s,'settingsError'),false);
+ assert.equal(run(s,'SYMBOLS.length'),31);
+});
+test('settings received during a display write wait for its old index to commit',async()=>{
+ const s=await started();await tick(s);
+ const original=s.ctx.fetch;let finish;
+ s.ctx.fetch=(url,options)=>options?.method==='POST'?new Promise(r=>finish=r):original(url,options);
+ await advance(s,5000);
+ s.settings.values.watchlist='AMZN';s.poll();await settle();
+ assert.equal(run(s,'SYMBOLS.length'),31);
+ s.ctx.fetch=original;finish({json:async()=>({result:'OK'})});await settle();
+ await advance(s,250);
+ assert.equal(run(s,'SYMBOLS.length'),1);
+ assert.equal(run(s,'currentIndex'),0);
+ assert.match(s.draws.at(-1).elements[1].text,/AMZN/);
+});
+
+test('restart begins with the first configured ticker even when AAPL is later',async()=>{
+ const s=boot({},false,{watchlist:'MSFT,AAPL'});
+ await settle();
+ assert.equal(run(s,'currentIndex'),0);
+ assert.match(s.urls[0],/MSFT/);
+});
+test('settings change drops late data from a removed symbol',async()=>{
+ const s=await started(),original=s.ctx.fetch;
+ let finish;
+ s.ctx.fetch=(url,options)=>url.includes('AMZN')?new Promise(r=>finish=r):original(url,options);
+ s.tick();await settle();
+ s.settings.values.watchlist='AAPL,AMD';s.poll();await settle();
+ finish({json:async()=>payload('AMZN')});await settle();
+ assert.equal(run(s,'quotes.AMZN'),undefined);
+ assert.equal(run(s,'due.AMZN'),undefined);
+ assert.equal(s.cache['quote-v1-AMZN'],undefined);
+ await tick(s);assert.match(s.urls.at(-1),/AMD/);
+});
+test('point changes fit seven front characters without clipping the chart',async()=>{
+ const s=await started();
+ for(const n of [999.99,999.999,-10000,999999.9,1000000]){
+  s.ctx.n=n;
+  assert.ok(run(s,'points({price:100000+ n,previous:100000},true)').length<=7);
+ }
 });

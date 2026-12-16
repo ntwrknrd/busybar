@@ -1,0 +1,47 @@
+{
+  "format_version": 1,
+  "version": 1,
+  "fields": {
+    "watchlist": {
+      "label": "Symbols (AAPL,^GSPC:SP500)",
+      "type": "string",
+      "default": "AAPL,AMZN,AMD,ANET,AVGO,CCJ,CEG,CSCO,DBRG,DELL,DLR,^DJI,EQIX,GOOG,HPE,IBM,INTC,LRCX,META,MU,NVDA,QTUM,SMR,^GSPC,TSM,VFIAX,VIGAX,VLXVX,VWUAX,VBTLX,VWILX",
+      "min_length": 1,
+      "max_length": 255
+    },
+    "rotation": {
+      "label": "Seconds per symbol",
+      "type": "integer",
+      "default": 10,
+      "min": 5,
+      "max": 120
+    },
+    "refresh": {
+      "label": "Refresh minutes",
+      "type": "integer",
+      "default": 5,
+      "min": 1,
+      "max": 60
+    },
+    "change": {
+      "label": "Price change",
+      "type": "enum",
+      "default": "percent",
+      "options": [
+        {
+          "value": "percent",
+          "label": "Percent"
+        },
+        {
+          "value": "points",
+          "label": "Points"
+        }
+      ]
+    },
+    "animation": {
+      "label": "Animate charts",
+      "type": "boolean",
+      "default": true
+    }
+  }
+}

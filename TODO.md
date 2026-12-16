@@ -38,6 +38,8 @@ custom firmware is no longer the first step for standalone apps.
 - [x] Add [quote recovery](device-apps/STOCKS.md#quote-recovery) in Stocks
       0.5.0 with Yahoo fallback, stale cache display, bounded retries,
       automatic skipping and slower closed-market polling.
+- [x] Add [persistent settings](device-apps/STOCKS.md#settings) in Stocks
+      0.6.0 for symbols, aliases, timing, points or percent, and animation.
 - [ ] Verify Stocks recovery during a real Wi-Fi outage on firmware 1.6.2.
 
 ### Next releases
@@ -46,16 +48,13 @@ custom firmware is no longer the first step for standalone apps.
 can ship separately. Keep the current 31-symbol default and test with the
 full watchlist on official firmware before releasing each change.
 
-1. **Settings.** Support editable symbols and aliases, rotation and refresh
-   intervals, percent or point changes, and an animation toggle. Validate
-   settings and preserve them across restarts.
-2. **History and sessions.** Use Start to cycle through 1D, 5D, 1M and 1Y.
+1. **History and sessions.** Use Start to cycle through 1D, 5D, 1M and 1Y.
    Align the chart and change baseline for each range. Offer extended hours
    and distinguish pre-market, regular, after-hours, closed and delayed data.
    Check heap usage and repeat the animated stability test.
-3. **Displays.** Keep the current chart as the default. Offer a price-focused
+2. **Displays.** Keep the current chart as the default. Offer a price-focused
    layout and rear-screen pages for watchlist prices, breadth and top movers.
-4. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
+3. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
    Verify a clean install and upgrade before submitting for catalog review.
 
 ## Deferred: Custom Firmware and On-Device Apps
