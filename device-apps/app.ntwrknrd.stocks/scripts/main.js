@@ -13,6 +13,9 @@ function cacheKey(symbol) {
     return (range?"history-v1-":"quote-v1-")+symbol;
 }
 const quotes = {};
+const summaries = {};
+const pages=["quote","watchlist","breadth","movers"];
+let priceMode=false, rear="quote", pageStart=0;
 
 const due = {};
 const misses = {};
@@ -32,6 +35,8 @@ function parseSettings(doc) {
     if(doc.version!==1 || !v || typeof v.watchlist!=="string" || v.watchlist.length>255 ||
        !number(v.rotation) || v.rotation%1 || v.rotation<5 || v.rotation>120 ||
        !number(v.refresh) || v.refresh%1 || v.refresh<1 || v.refresh>60 ||
+       (v.front!=="chart" && v.front!=="price") ||
+       (pages.indexOf(v.rear)<0 && v.rear!=="rotate") ||
        (v.change!=="percent" && v.change!=="points") || typeof v.animation!=="boolean")
         throw new Error("Invalid settings");
     const list=[], labels={};
@@ -61,7 +66,10 @@ function applySettings(config) {
     rotationMs=v.rotation*1000;
     pointsMode=v.change==="points";
     animate=v.animation;
-    [due,misses,failed,unavailable].forEach(function(map){
+    priceMode=v.front==="price";
+    rear=v.rear;
+    pageStart=Date.now();
+    [due,misses,failed,unavailable,summaries].forEach(function(map){
         Object.keys(map).forEach(function(key){
             if(SYMBOLS.indexOf(key)<0)delete map[key];
         });
@@ -255,11 +263,13 @@ function front(symbol, q, now) {
     const pixels = [];
     for (let i=0;i<72*16;i++) pixels.push(".");
     function dot(x,y,c) {if(x>=0&&x<72&&y>=0&&y<16) pixels[y*72+x]=c;}
-    function label(value,x,y,c,scale) {
+    function label(value,x,y,c,scale,height,step) {
+        height=height||scale;
+        step=step||4*scale;
         for(let n=0;n<value.length;n++) {
             const glyph=PIXEL_FONT[value[n]]||PIXEL_FONT["?"];
             for(let r=0;r<5;r++) for(let col=0;col<3;col++) if(glyph[r*3+col]==="1") {
-                for(let dy=0;dy<scale;dy++) for(let dx=0;dx<scale;dx++) dot(x+n*4*scale+col*scale+dx,y+r*scale+dy,c);
+                for(let dy=0;dy<height;dy++) for(let dx=0;dx<scale;dx++) dot(x+n*step+col*scale+dx,y+r*height+dy,c);
             }
         }
     }
@@ -272,7 +282,13 @@ function front(symbol, q, now) {
     } else {
         const status=state(q,now), c=status==="STALE"?"Y":change(q)>=0?"G":"R";
         label(pointsMode?points(q,true):frontPercent(q),0,11,c,1);
-        if(q.points.length < 2) {
+        if(priceMode) {
+            let value=q.price.toFixed(2);
+            if(value.length>11 || value==="0.00")value=q.price.toExponential(2).replace("e+","E").replace("e","E");
+            const width=value.length<=6?2:1, step=width===2?7:4;
+            label(value,50-Math.floor(value.length*step/2),0,status==="STALE"?"Y":"W",width,2,step);
+            label(q.currency,44,11,"C",1);
+        } else if(q.points.length < 2) {
             label(q.fund?"DAILY":"NO",28,2,"C",1);
             label(q.fund?"NAV":"CHART",28,10,"C",1);
         } else {
@@ -293,15 +309,56 @@ function front(symbol, q, now) {
     return data;
 }
 function text(id,value,y) {return {id:id,type:"text",text:value||" ",x:3,y:y,font:"small",color:"#FFFFFFFF",align:"top_left",display:"back",timeout:DISPLAY_TIMEOUT};}
+function overview(page,index,now) {
+    const rows=[], fresh={};
+    let up=0,down=0,flat=0,best=null,worst=null;
+    SYMBOLS.forEach(function(symbol){
+        const q=summaries[symbol];
+        if(!q)return;
+        const status=state(q,now);
+        if(status==="STALE" || status.indexOf("DELAYED")>=0)return;
+        fresh[symbol]=q;
+        if(q.price>q.previous) {
+            up++;
+            if(!best || change(q)>change(best))best=q;
+        } else if(q.price<q.previous) {
+            down++;
+            if(!worst || change(q)<change(worst))worst=q;
+        } else flat++;
+    });
+    const count=up+down+flat;
+    rows.push(captions[range]+" "+page.toUpperCase()+" "+count+"/"+SYMBOLS.length+(paused?" II":""));
+    if(page==="watchlist") {
+        for(let i=0;i<Math.min(4,SYMBOLS.length);i++) {
+            const symbol=SYMBOLS[(index-i+SYMBOLS.length)%SYMBOLS.length], q=fresh[symbol];
+            rows.push((aliases[symbol]||symbol)+"  "+(q?q.price.toFixed(2)+" "+q.currency:"--"));
+        }
+    } else if(page==="breadth") {
+        rows.push("Gaining   "+up,"Losing    "+down,"Flat      "+flat,"Excluded  "+(SYMBOLS.length-count));
+    } else {
+        function mover(q) {return q?(aliases[q.symbol]||q.symbol)+"  "+percent(q):"--";}
+        rows.push("Top gainer",mover(best),"Top loser",mover(worst));
+    }
+    return rows;
+}
 function elements(now, reveal, index) {
-    const symbol=SYMBOLS[index===undefined?selection(now):index], q=quotes[symbol];
-    const e=[{id:"front",type:"xpmbitmap",data:front(symbol,q,now),x:0,y:0,z_index:0,align:"top_left",timeout:DISPLAY_TIMEOUT},
-        text("source",symbol+(paused?" / PAUSED":" / Yahoo Finance"),2)];
-    e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+(pointsMode?points(q,false):percent(q)):"Waiting for quote",18));
-    e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
-    e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
-    e.push(text("range",settingsError?"CHECK SETTINGS":captions[range]+(range?" / first close":" / prior close"),66));
-    if(animate && reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
+    if(index===undefined)index=selection(now);
+    const symbol=SYMBOLS[index], q=quotes[symbol];
+    const e=[{id:"front",type:"xpmbitmap",data:front(symbol,q,now),x:0,y:0,z_index:0,align:"top_left",timeout:DISPLAY_TIMEOUT}];
+    const page=rear==="rotate"?pages[Math.floor(Math.max(0,now-pageStart)/5000)%pages.length]:rear;
+    if(page==="quote" || settingsError) {
+        e.push(text("source",symbol+(paused?" / PAUSED":" / Yahoo Finance"),2));
+        e.push(text("price",q?q.price.toFixed(2)+" "+q.currency+"  "+(pointsMode?points(q,false):percent(q)):"Waiting for quote",18));
+        e.push(text("state",q?state(q,now):failed[symbol]?"Fetch failed; retrying":"Loading watchlist",34));
+        e.push(text("stamp",q?"Quote UTC "+new Date(q.quoteTime).toISOString().slice(5,16).replace("T"," "):" ",50));
+        e.push(text("range",settingsError?"CHECK SETTINGS":captions[range]+(range?" / first close":" / prior close"),66));
+    } else {
+        const rows=overview(page,index,now);
+        ["source","price","state","stamp","range"].forEach(function(id,i){
+            e.push(text(id,rows[i],2+i*16));
+        });
+    }
+    if(!priceMode && animate && reveal && q && q.points.length>=2) e.push({id:"reveal",type:"animation",
         path:"scripts/reveal.anim",x:28,y:0,z_index:1,align:"top_left",loop:false,timeout:2});
     return e;
 }
@@ -313,7 +370,7 @@ function draw() {
     }
     if(range!==wanted) {
         range=wanted;
-        [quotes,cacheTried,due,failed,misses,unavailable].forEach(function(map){
+        [quotes,cacheTried,summaries,due,failed,misses,unavailable].forEach(function(map){
             Object.keys(map).forEach(function(k){delete map[k];});
         });
         displayedAt=null;
@@ -386,6 +443,10 @@ function refresh(manual) {
     }).then(function(q){
         if(range!==selected || SYMBOLS.indexOf(symbol)<0)return;
         if(symbol===SYMBOLS[currentIndex] || symbol===SYMBOLS[targetIndex()])quotes[symbol]=q;
+        // Keep scalars for watchlist views. Never retain the chart here.
+        summaries[symbol]={symbol:symbol,price:q.price,previous:q.previous,currency:q.currency,
+            quoteTime:q.quoteTime,fetchedAt:q.fetchedAt,open:q.open,close:q.close,
+            session:q.session,fund:q.fund};
         failed[symbol]=false;
         unavailable[symbol]=false;
         misses[symbol]=0;
@@ -401,7 +462,7 @@ function refresh(manual) {
         console.error("Quote failed: "+symbol+": "+String(error));
     }).then(function(){fetching=false;draw();if(range!==selected)refresh();});
 }
-console.info("Stocks 0.7.0 started");
+console.info("Stocks 0.8.0 started");
 const settingsTimer=setInterval(readSettings,10000);
 const refreshTimer=setInterval(refresh,5000);
 const drawTimer=setInterval(draw,250);

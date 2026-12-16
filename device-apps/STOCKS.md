@@ -6,7 +6,7 @@ is required. A hardware probe verified HTTPS and JSON parsing before installatio
 
 The default watchlist includes 31 symbols, including indices and mutual funds.
 By default, automatic rotation shows each symbol for at least ten seconds.
-The layout places the ticker at upper left,
+The default layout places the ticker at upper left,
 percentage or point change at bottom left, and a sparkline using all 16 rows
 on the right. The app reveals the new chart from left to right at 24 fps
 when the next quote is ready. Price and market status appear on the rear
@@ -55,9 +55,36 @@ close to the latest valid bar. Look for `PRE` or `AFT` below the ticker and
 If there are no valid extended bars, Stocks uses regular prices. Mutual funds
 keep the daily NAV label. Stocks only displays quotes and cannot place orders.
 
+## Displays
+
+Choose the two screens independently in Stocks settings. The default front
+shows the chart. Price mode replaces the chart with large digits and the
+currency code. Both layouts retain the ticker, range, session, pause bars
+and change. A stale price turns yellow. Chart reveals only run in chart mode.
+
+| Rear page | What it shows |
+| --- | --- |
+| Quote | Current symbol, price, change, status, UTC time and range baseline |
+| Watchlist | Current symbol followed by up to three preceding entries in watchlist order |
+| Breadth | Counts of gaining, losing, flat and excluded symbols |
+| Movers | Largest positive and negative percentage changes, even in points mode |
+| Rotate | All four pages in order, about five seconds each, even while paused |
+
+The overview pages show the range and number of usable quotes out of the
+whole watchlist. Two bars indicate a pause. The watchlist and movers use
+display aliases. A dash pair means no eligible price or mover.
+
+Counts and rankings cover your watchlist only. Each symbol uses the same
+baseline as its own chart, including extended hours on 1D when available.
+Quotes arrive at different times. Failed, stale, delayed and missing quotes
+are excluded. The count builds as Stocks fetches each symbol after launch
+or a range change. Pausing early can leave coverage incomplete. The app
+keeps a small summary per symbol without requesting extra quotes or
+retaining extra charts.
+
 ## Settings
 
-Stocks 0.7.0 stores preferences on the bar using firmware 1.6.2 app settings.
+Stocks 0.8.0 stores preferences on the bar using firmware 1.6.2 app settings.
 Run these commands from the repository root with the same local connection
 and device serial used for installation. With no arguments the helper reads
 the current preferences. Updates preserve omitted fields.
@@ -66,6 +93,8 @@ the current preferences. Updates preserve omitted fields.
 uv run scripts/configure_device_stocks.py
 uv run scripts/configure_device_stocks.py --watchlist 'AAPL,MSFT,^GSPC:SP500'
 uv run scripts/configure_device_stocks.py --rotation 8 --refresh 3
+uv run scripts/configure_device_stocks.py --front price --rear rotate
+uv run scripts/configure_device_stocks.py --front chart --rear quote
 uv run scripts/configure_device_stocks.py --change points --no-animation
 uv run scripts/configure_device_stocks.py --change percent --animation
 uv run scripts/configure_device_stocks.py --reset
@@ -76,7 +105,9 @@ uv run scripts/configure_device_stocks.py --reset
 | `--watchlist` | 1-31 unique Yahoo symbols, up to 255 characters total | Original 31 symbols |
 | `--rotation` | 5-120 seconds per symbol | 10 |
 | `--refresh` | 1-60 minutes during active trading | 5 |
-| `--change` | `percent` or `points`, relative to the previous close | `percent` |
+| `--front` | `chart` or `price` | `chart` |
+| `--rear` | `quote`, `watchlist`, `breadth`, `movers` or `rotate` | `quote` |
+| `--change` | `percent` or `points`, relative to the range baseline | `percent` |
 | `--animation`, `--no-animation` | Enable or disable the chart reveal | Enabled |
 | `--reset` | Restore all defaults, including the watchlist | |
 
@@ -141,7 +172,8 @@ uv run scripts/install_device_stocks.py
 
 Stop Stocks before upgrading. The installer checks serial and firmware, reads
 back uploads and confirms registration. It upgrades bundled versions 0.3.5, 0.3.6,
-0.4.0, 0.5.0 and 0.6.0 and refuses to replace unknown files. Select **Stocks** in Apps and start it.
+0.4.0, 0.5.0, 0.6.0 and 0.7.0 and refuses to replace unknown files.
+Select **Stocks** in Apps and start it.
 
 The bundled reveal asset can be regenerated with
 `uv run scripts/build_stock_reveal.py`. It masks only the chart region and ends
@@ -153,6 +185,14 @@ fully transparent; it contains no quote data.
 node --test tests/test_device_stocks.cjs
 uv run python -m unittest discover -s tests
 ```
+
+On December 15, 2026, Stocks 0.8.0 upgraded from 0.7.0 on firmware
+1.6.2 with the default preferences intact. Price mode and rotating rear
+pages survived an app restart. Rear frames changed during a pause.
+With a five-second dwell, screen samples showed all 31 tickers and a
+wrap to AAPL over 180 seconds without a reboot. Restoring chart, quote
+and ten-second rotation left the app running. A second installer pass
+wrote zero files.
 
 On December 15, 2026, Stocks 0.7.0 on firmware 1.6.2 paused on AAPL
 with Start/Stop and cycled through all four ranges using wheel clicks

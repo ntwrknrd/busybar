@@ -19,7 +19,7 @@ def build_control(mode: str) -> str:
 
     replace('const APP_ID = "app.ntwrknrd.stocks";', 'const APP_ID = "app.ntwrknrd.repro";')
     replace('path:"scripts/reveal.anim"', 'path:"scripts/reveal24.anim"')
-    replace('console.info("Stocks 0.7.0 started");', f'console.info("REPRO STOCKS {mode} started");')
+    replace('console.info("Stocks 0.8.0 started");', f'console.info("REPRO STOCKS {mode} started");')
     # The isolated app has no Stocks settings schema. Use the baseline list.
     replace("const settingsTimer=setInterval(readSettings,10000);", "")
     replace("clearInterval(settingsTimer);", "")

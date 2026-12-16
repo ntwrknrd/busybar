@@ -385,7 +385,7 @@ test('invalid documents leave the last good settings in effect',async()=>{
  const s=boot({},false,{watchlist:'AMD'});await settle();
  for(const bad of [{watchlist:''},{watchlist:'aapl,AAPL'},{watchlist:'AMP,'},{watchlist:'FOO:TOOLONG'},
   {watchlist:'X?foo'},{watchlist:'X:Y:Z'},{watchlist:Array.from({length:32},(_,i)=>'A'+i).join(',')},
-  {rotation:4},{rotation:121},{refresh:0},{refresh:2.5},{change:'price'},{animation:1}]){
+  {rotation:4},{rotation:121},{refresh:0},{refresh:2.5},{change:'price'},{animation:1},{front:'movers'},{rear:'chart'}]){
   s.settings.values={...defaults,...bad};s.poll();await settle();
   assert.equal(run(s,'settingsError'),true);
   assert.deepEqual(Array.from(run(s,'SYMBOLS')),['AMD']);
@@ -546,4 +546,55 @@ test('wheel click on a selected stock preserves its position and ignores long pr
  assert.equal(run(s,'currentIndex'),2);
  assert.equal(run(s,'quotes.AMD.range'),'5d');
  assert.equal(run(s,'paused'),false);
+});
+
+test('price mode gives the quote its own space and suppresses chart animations',async()=>{
+ const s=boot({},false,{front:'price'});await settle();await advance(s,0);
+ for(const price of [326.89,14532.19,0.000031,1e12]){
+  s.ctx.price=price;
+  const page=run(s,'quotes.AAPL.price=price;elements(Date.now(),true)');
+  assert.ok(!page.some(x=>x.type==='animation'));
+  const rows=page[0].data.trimEnd().split('\n').slice(8);
+  assert.ok(rows.every(r=>r.length===72 && r.slice(27,28)==='.'));
+  assert.ok(rows.slice(0,10).every(r=>r.slice(28).includes('W')));
+  assert.ok(rows[11].slice(28).includes('C'));
+ }
+ run(s,'failed.AAPL=true');
+ assert.match(run(s,'front("AAPL",quotes.AAPL,Date.now())').split('\n')[8].slice(28),/Y/);
+});
+test('watchlist shows current and previous prices with aliases and empty slots',async()=>{
+ const s=boot({},false,{watchlist:'AAPL:APPLE,AMZN,AMD',rear:'watchlist'});
+ await settle();await tick(s);
+ const rows=run(s,'overview("watchlist",1,Date.now())');
+ assert.deepEqual([...rows],['1D WATCHLIST 2/3','AMZN  105.00 USD','APPLE  105.00 USD','AMD  --']);
+ assert.ok(!run(s,'"points" in summaries.AAPL'));
+ assert.equal(run(s,'elements(Date.now(),false,1)[5].text'),' ');
+});
+test('breadth and movers use fresh percentages and exclude failures and delays',async()=>{
+ const s=boot({},false,{watchlist:'AAPL:A,AMZN,AMD,IBM,MU,GOOG',change:'points'});
+ await settle();
+ run(s,`SYMBOLS.forEach((symbol,i)=>{
+  summaries[symbol]=Object.assign({},summaries.AAPL,{symbol,price:[105,90,100,1030,5,999][i],previous:i===3?1000:100});
+ });failed.MU=true;summaries.GOOG.quoteTime-=1300000;`);
+ const rows=page=>[...run(s,'overview("'+page+'",0,Date.now())')];
+ assert.deepEqual(rows('breadth'),['1D BREADTH 4/6','Gaining   2','Losing    1','Flat      1','Excluded  2']);
+ assert.deepEqual(rows('movers'),['1D MOVERS 4/6','Top gainer','A  +5.00%','Top loser','AMZN  -10.00%']);
+ s.now+=901000;
+ assert.deepEqual(rows('movers'),['1D MOVERS 0/6','Top gainer','--','Top loser','--']);
+});
+test('rear rotation works during pause and never fetches additional quotes',async()=>{
+ const s=boot({},false,{rear:'rotate'});await settle();await advance(s,0);
+ togglePause(s);await settle();
+ for(const name of [/WATCHLIST/,/BREADTH/,/MOVERS/,/PAUSED/]){
+  await advance(s,5000);
+  assert.match(s.draws.at(-1).elements[1].text,name);
+ }
+ assert.equal(s.urls.length,1);
+});
+test('summaries reset on history changes and prune removed stocks',async()=>{
+ const s=await started();await tick(s);assert.ok(run(s,'summaries.AMZN'));
+ s.settings.values.watchlist='AAPL';s.poll();await settle();
+ assert.equal(run(s,'summaries.AMZN'),undefined);
+ s.bad=true;await cycle(s);
+ assert.equal(run(s,'Object.keys(summaries).length'),0);
 });
