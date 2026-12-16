@@ -42,6 +42,48 @@
       "label": "Animate charts",
       "type": "boolean",
       "default": true
+    },
+    "front": {
+      "label": "Front display",
+      "type": "enum",
+      "default": "chart",
+      "options": [
+        {
+          "value": "chart",
+          "label": "Chart"
+        },
+        {
+          "value": "price",
+          "label": "Price"
+        }
+      ]
+    },
+    "rear": {
+      "label": "Rear display",
+      "type": "enum",
+      "default": "quote",
+      "options": [
+        {
+          "value": "quote",
+          "label": "Quote"
+        },
+        {
+          "value": "watchlist",
+          "label": "Watchlist"
+        },
+        {
+          "value": "breadth",
+          "label": "Breadth"
+        },
+        {
+          "value": "movers",
+          "label": "Movers"
+        },
+        {
+          "value": "rotate",
+          "label": "Rotate"
+        }
+      ]
     }
   }
 }

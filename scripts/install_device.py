@@ -15,6 +15,11 @@ ASSETS = {
 ROOT = Path(__file__).resolve().parents[1] / "device-apps"
 
 # Only replace exact files from known releases.
+STOCKS_070 = {
+    "stocks/main.js": "e8f7696e4d6b5be6ef449362b876fc6fcaa321fc0c7d02d1305e6f5f5c813f39",
+    "stocks/manifest.json": "a75cb405a177ae81e01040ce73c1e483f5c05fe569484f536262bc773a0880a9",
+    "stocks/settings.json": "d2e12974541d162de1b0ce4d32062c0c6673cddb1abd9aa53a7e14f91c8312b9",
+}
 STOCKS_060 = {
     "stocks/main.js": "8f6820d2c82af263f47c6210ec24aa5d4e646db21b112a99f845934a1de2fc85",
     "stocks/manifest.json": "df625499c7413ee1cb458359ee80dff3edfed9bd470927ac23934c0a3d6ad88a",
@@ -87,6 +92,7 @@ def install(name: str) -> None:
                     STOCKS_040.get(key),
                     STOCKS_050.get(key),
                     STOCKS_060.get(key),
+                    STOCKS_070.get(key),
                 ):
                     raise RuntimeError(
                         f"Unknown file at {target}, preserve it before updating"

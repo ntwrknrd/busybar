@@ -83,7 +83,7 @@ source has changed. It does not install anything. Preserve the test app's
 existing script, stop it, stage and read back the selected control, and publish
 it as the test app's `scripts/main.js`. Keep the original Stocks app untouched.
 Use commit `9c503c5` for the historical Stocks source. Current controls use
-the 1.6.2 animation assets and Stocks 0.7.0 with its default watchlist and
+the 1.6.2 animation assets and Stocks 0.8.0 with its default watchlist and
 timing. Generated controls skip settings polling. Leave the wheel and buttons
 untouched during automatic rotation tests.
 Generated controls should replace only the diagnostic app's entry point, never

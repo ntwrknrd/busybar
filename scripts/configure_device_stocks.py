@@ -89,9 +89,10 @@ def main():
             metavar=f"{low}-{high}",
             help=unit,
         )
-    parser.add_argument(
-        "--change", choices=[opt["value"] for opt in FIELDS["change"]["options"]]
-    )
+    for name in ("change", "front", "rear"):
+        parser.add_argument(
+            "--" + name, choices=[opt["value"] for opt in FIELDS[name]["options"]]
+        )
     parser.add_argument("--animation", action=argparse.BooleanOptionalAction)
     parser.add_argument(
         "--reset", action="store_true", help="Restore all bundled defaults"

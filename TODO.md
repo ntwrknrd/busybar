@@ -43,18 +43,13 @@ custom firmware is no longer the first step for standalone apps.
 - [x] Add [history and sessions](device-apps/STOCKS.md#history-and-sessions)
       in Stocks 0.7.0. Click the wheel for 1D, 5D, 1M or 1Y and use
       Start/Stop to pause or resume. The 1D chart includes extended hours.
+- [x] Add [display options](device-apps/STOCKS.md#displays) in Stocks
+      0.8.0 with a price layout, rear watchlist, breadth, top movers
+      and optional rear page rotation. Keep chart and quote defaults.
 - [ ] Verify Stocks recovery during a real Wi-Fi outage on firmware 1.6.2.
 
-### Next releases
-
-[Stocks](device-apps/STOCKS.md) runs entirely on the bar. Each phase below
-can ship separately. Keep the current 31-symbol default and test with the
-full watchlist on official firmware before releasing each change.
-
-1. **Displays.** Keep the current chart as the default. Offer a price-focused
-   layout and rear-screen pages for watchlist prices, breadth and top movers.
-2. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
-   Verify a clean install and upgrade before submitting for catalog review.
+Keep the default 31-symbol watchlist and test it on official firmware
+before each Stocks release.
 
 ## Deferred: Custom Firmware and On-Device Apps
 
