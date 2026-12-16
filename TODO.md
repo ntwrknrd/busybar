@@ -32,7 +32,7 @@ custom firmware is no longer the first step for standalone apps.
 - [x] Verify animated Stocks over an hour on 1.6.2 without a device reboot.
 - [x] Retire Mac Stocks. Keep the standalone installer, animation builder,
       diagnostic controls and shared Python tooling.
-- [x] Add wheel navigation, OK pause/resume and Back to exit in
+- [x] Add wheel navigation, pause/resume and Back to exit in
       [Stocks 0.4.0](device-apps/STOCKS.md#controls). Manual selection
       holds for 30 seconds unless explicitly paused.
 - [x] Add [quote recovery](device-apps/STOCKS.md#quote-recovery) in Stocks
@@ -40,6 +40,9 @@ custom firmware is no longer the first step for standalone apps.
       automatic skipping and slower closed-market polling.
 - [x] Add [persistent settings](device-apps/STOCKS.md#settings) in Stocks
       0.6.0 for symbols, aliases, timing, points or percent, and animation.
+- [x] Add [history and sessions](device-apps/STOCKS.md#history-and-sessions)
+      in Stocks 0.7.0. Click the wheel for 1D, 5D, 1M or 1Y and use
+      Start/Stop to pause or resume. The 1D chart includes extended hours.
 - [ ] Verify Stocks recovery during a real Wi-Fi outage on firmware 1.6.2.
 
 ### Next releases
@@ -48,13 +51,9 @@ custom firmware is no longer the first step for standalone apps.
 can ship separately. Keep the current 31-symbol default and test with the
 full watchlist on official firmware before releasing each change.
 
-1. **History and sessions.** Use Start to cycle through 1D, 5D, 1M and 1Y.
-   Align the chart and change baseline for each range. Offer extended hours
-   and distinguish pre-market, regular, after-hours, closed and delayed data.
-   Check heap usage and repeat the animated stability test.
-2. **Displays.** Keep the current chart as the default. Offer a price-focused
+1. **Displays.** Keep the current chart as the default. Offer a price-focused
    layout and rear-screen pages for watchlist prices, breadth and top movers.
-3. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
+2. **Catalog.** Prepare icons, screenshots, setup and data-source disclosures.
    Verify a clean install and upgrade before submitting for catalog review.
 
 ## Deferred: Custom Firmware and On-Device Apps
